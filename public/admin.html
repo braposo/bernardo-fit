@@ -569,7 +569,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
   var showFiltered = false;
   var showInsights = false;
   // Open email status proposals (newest first), shown on each role's Overview and the Dashboard.
-  var emailProposals = [], emailProposalsLoaded = false, emailProposalsError = false;
+  var emailProposals = [], emailProposalsLoaded = false, emailProposalsError = false, emailProposalsSequence = 0;
   var filteredJobs = [];
   var filteredKind = "";
   var filteredRetentionDays = null, filteredListedAt = "";
@@ -1709,6 +1709,11 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
     return '<span class="pipeline-stage stage-' + esc(item.stage) + '">' + esc(stageLabel(item.stage)) + '</span><span class="needs-arrow" aria-hidden="true">→</span><span class="sr-only">moves to</span>' +
       '<span class="pipeline-stage stage-' + esc(item.proposedStage) + '">' + esc(stageLabel(item.proposedStage)) + '</span>';
   }
+  function proposalButtonsHtml(item, applyLabel) {
+    var attrs = ' data-px-id="' + esc(item.id) + '"' + (busyActions['px:' + item.id] ? ' disabled' : '');
+    return '<button type="button" data-px-act="apply"' + attrs + '>' + applyLabel + '</button>' +
+      '<button class="ghost" type="button" data-px-act="dismiss"' + attrs + '>Dismiss</button>';
+  }
   function proposalBodyHtml(item) {
     var email = item.email || {}, link = safeSourceUrl(email.link);
     var line = interviewLine(item.interview);
@@ -1716,8 +1721,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
       (item.summary ? '<p class="needs-summary">' + esc(item.summary) + '</p>' : '') +
       (line ? '<p class="needs-item-why"><strong>Interview:</strong> ' + esc(line) + '</p>' : '') +
       '<p class="needs-item-why"><strong>Email:</strong> ' + esc(email.subject || 'No subject') + (email.from ? ' · ' + esc(email.from) : '') + (email.date ? ' · ' + esc(fmtDate(email.date)) : '') + '</p>' +
-      '<div class="needs-actions"><button type="button" data-px-act="apply" data-px-id="' + esc(item.id) + '">Apply</button>' +
-      '<button class="ghost" type="button" data-px-act="dismiss" data-px-id="' + esc(item.id) + '">Dismiss</button>' +
+      '<div class="needs-actions">' + proposalButtonsHtml(item, 'Apply') +
       (link ? '<a class="read-link" href="' + esc(link) + '" target="_blank" rel="noopener">Open email ↗</a>' : '') + '</div></div>';
   }
   // The role's open email status proposals, first on its Overview: the change the
@@ -1731,11 +1735,13 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
     }).join('');
   }
   function loadEmailProposals() {
+    var sequence = ++emailProposalsSequence;
     return api('/api/admin/jobs?emailProposals=1', { method: 'GET' }).then(function (out) {
+      if (sequence !== emailProposalsSequence) return false;
       emailProposalsError = !(out.ok && out.d && Array.isArray(out.d.items));
       if (!emailProposalsError) { emailProposals = out.d.items; emailProposalsLoaded = true; }
       return !emailProposalsError;
-    }).catch(function () { emailProposalsError = true; return false; });
+    }).catch(function () { if (sequence === emailProposalsSequence) emailProposalsError = true; return false; });
   }
 
   // Stage timeline (Overview): when the role was added, how long it spent at each
@@ -2857,18 +2863,18 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
       }).join('') + '</ol>' + (all.length > ACTIVITY_PREVIEW ? '<button type="button" class="ghost activity-more" data-activity-more aria-expanded="' + insightsActivityAll + '">' + (insightsActivityAll ? 'Show less' : 'Show all activity (' + all.length + ')') + '</button>' : '');
     return '<section class="insights-card insights-activity" aria-labelledby="activity-title"><div class="insights-card-head"><h2 id="activity-title">Recent activity</h2><p>' + esc(sub) + '</p></div>' + body + '</section>';
   }
-  // Dashboard: open email status proposals, each opening its role, where it is applied or dismissed.
+  // Dashboard: decide on an email update here or open its role for context.
   function insightsEmailHtml() {
     var items = emailProposals;
     var head = '<div class="insights-card-head"><h2 id="email-updates-title">Email updates</h2><p>' +
-      (!emailProposalsLoaded ? (emailProposalsError ? "Couldn't load email updates." : 'Loading…') : items.length ? items.length + ' update' + (items.length === 1 ? '' : 's') + ' to apply or dismiss' : 'Nothing to apply') + '</p></div>';
-    var body = !emailProposalsLoaded ? '' : !items.length ? '<p class="insights-empty">Suggested stage changes from the daily email check appear here.</p>' :
+      (emailProposalsError ? "Couldn't load email updates." : !emailProposalsLoaded ? 'Loading…' : items.length ? items.length + ' update' + (items.length === 1 ? '' : 's') + ' to accept or dismiss' : 'Nothing to apply') + '</p></div>';
+    var body = emailProposalsError ? '<button type="button" class="ghost" data-insights-retry>Try again</button>' : !emailProposalsLoaded ? '' : !items.length ? '<p class="insights-empty">Suggested stage changes from the daily email check appear here.</p>' :
       '<ul class="activity-list attention-list">' + items.slice(0, EMAIL_PREVIEW).map(function (item) {
-        return '<li><a class="activity-item attention-item" href="' + insightsRoleHref(item.jobId, false) + '" data-open-role="' + esc(item.jobId) + '" data-archived="false">' +
+        return '<li class="activity-item attention-item"><a class="attention-link" href="' + insightsRoleHref(item.jobId, false) + '" data-open-role="' + esc(item.jobId) + '" data-archived="false">' +
           '<span class="activity-top"><span class="activity-copy"><span class="activity-company">' + esc(item.company || 'No company') + '</span><span class="activity-role">' + esc(item.role || 'Untitled role') + '</span></span>' +
           '<span class="activity-when">' + timeHtml(item.createdAt) + '</span></span>' +
           '<span class="activity-change">' + proposalMoveHtml(item) + '</span>' +
-          (item.summary ? '<span class="attention-text">' + esc(item.summary) + '</span>' : '') + '</a></li>';
+          (item.summary ? '<span class="attention-text">' + esc(item.summary) + '</span>' : '') + '</a><div class="needs-actions">' + proposalButtonsHtml(item, 'Accept') + '</div></li>';
       }).join('') + '</ul>';
     return '<section class="insights-card insights-attention" aria-labelledby="email-updates-title">' + head + body + '</section>';
   }
@@ -3214,36 +3220,45 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
     var item = emailProposals.find(function (i) { return i.id === id; });
     if (!item) return;
     var label = item.company || 'this role';
-    function removeItem() { emailProposals = emailProposals.filter(function (i) { return i !== item; }); }
-    if (act === 'dismiss') {
-      withBusy('px:' + id, el, function () {
-        return postJobAction({ action: 'dismiss-proposal', id: id }).then(function (out) {
-          if (!out.ok) return failToast('Could not dismiss the proposal', out);
-          removeItem(); actionToast('Proposal dismissed', 'The email changed nothing for ' + label + '.'); renderJobs();
-        });
-      });
-      return;
-    }
     var moves = item.stage !== item.proposedStage, to = stageLabel(item.proposedStage);
     var confirmation = null;
     if (moves && item.proposedStage === 'reviewing') confirmation = { title: 'Move ' + label + ' to Reviewing?', confirmLabel: 'Move to Reviewing',
       description: 'Moving a role to Reviewing starts its fit page and tailored CV.' + (item.interview ? ' The interview is added to its timeline.' : '') };
     else if (moves && ARCHIVE_ON_STAGE.indexOf(item.proposedStage) !== -1) confirmation = { title: 'Move ' + label + ' to ' + to + '?', confirmLabel: 'Move to ' + to,
       description: 'This takes the role out of the pipeline and into the Archive.' + (item.interview ? ' The interview is added to its timeline.' : '') };
-    function run() {
-      withBusy('px:' + id, el, function () {
-        return postJobAction({ action: 'apply-proposal', id: id }).then(function (out) {
-          if (!out.ok) return failToast('Could not apply the proposal', out);
-          if (out.d.job) mergeJobCache(out.d.job);
-          showGenerationErrors(item.jobId, out.d.generationErrors);
-          removeItem();
-          actionToast(moves ? 'Status updated' : 'Interview added', moves ? label + ' moved to ' + to + '.' : 'Added to the interview timeline for ' + label + '.',
-            'ok', { href: '/admin?job=' + encodeURIComponent(item.jobId), linkLabel: 'Open role' });
-          renderJobs();
-        });
+    var key = 'px:' + id;
+    if (busyActions[key]) return;
+    function setDisabled(disabled) {
+      document.querySelectorAll('[data-px-id]').forEach(function (button) {
+        if (button.getAttribute('data-px-id') === id) button.disabled = disabled;
       });
     }
-    if (confirmation) confirmAdmin(confirmation).then(function (ok) { if (ok) run(); }); else run();
+    var applying = act === 'apply';
+    var decision = applying && confirmation ? confirmAdmin(confirmation) : Promise.resolve(true);
+    decision.then(function (confirmed) {
+      if (!confirmed || busyActions[key]) return;
+      busyActions[key] = true;
+      setDisabled(true);
+      return postJobAction({ action: applying ? 'apply-proposal' : 'dismiss-proposal', id: id }).then(function (out) {
+        if (!out.ok) {
+          failToast(applying ? 'Could not apply the proposal' : 'Could not dismiss the proposal', out);
+          if (out.status === 409 || out.status === 404) loadJobs(false);
+          return;
+        }
+        emailProposals = emailProposals.filter(function (proposal) { return proposal.id !== id; });
+        if (applying) {
+          if (out.d.job) mergeJobCache(out.d.job);
+          showGenerationErrors(item.jobId, out.d.generationErrors);
+          actionToast(moves ? 'Status updated' : 'Interview added', moves ? label + ' moved to ' + to + '.' : 'Added to the interview timeline for ' + label + '.',
+            'ok', { href: insightsRoleHref(item.jobId, out.d.job && out.d.job.archived), linkLabel: 'Open role' });
+        } else actionToast('Proposal dismissed', 'The email changed nothing for ' + label + '.');
+        if (!showInsights && !showFiltered) renderJobs();
+        loadJobs(false);
+      }).finally(function () {
+        delete busyActions[key];
+        setDisabled(false);
+      });
+    });
   }
 
   function timelineAction(el) {
