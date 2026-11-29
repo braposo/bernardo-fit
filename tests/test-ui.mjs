@@ -26,7 +26,7 @@ function grab(name) {
 }
 
 const needed = ["relativeTime", "timeHtml", "esc", "safeSourceUrl", "fmtDate", "fmtDateTime", "modelLabel", "countWords", "statsHtml", "staleHtml", "fmtChars",
-  "tierClass", "assessmentStatusHtml", "stageLabel", "stageOptions", "materialRow", "applicationMaterialRow", "runStateHtml", "versionRow", "versionsHtml", "questionsHtml", "timelineHtml", "timelineDateText", "interviewLine", "proposalMoveHtml", "proposalBodyHtml", "emailProposalsHtml", "ratingConfidence", "jevAssessmentHtml", "jobHtml", "pipelineItemHtml",
+  "tierClass", "assessmentStatusHtml", "stageLabel", "stageOptions", "materialRow", "applicationMaterialRow", "runStateHtml", "versionRow", "versionsHtml", "questionsHtml", "timelineHtml", "timelineDateText", "interviewLine", "proposalMoveHtml", "proposalButtonsHtml", "proposalBodyHtml", "emailProposalsHtml", "ratingConfidence", "jevAssessmentHtml", "jobHtml", "pipelineItemHtml",
   "journeyKey", "journeyDay", "journeyBadge", "journeyBodyHtml", "journeyHtml", "insightsKpi", "stageBadge"];
 const missing = needed.filter((name) => !grab(name));
 check("render helpers remain testable", missing.length === 0, missing);
@@ -35,7 +35,7 @@ const sandbox = [
   'var stages=["new","reviewing","applied","interviewing","offer","rejected","not_interested","expired"];',
   'var MODELS=[{id:"gpt-5.6-sol",label:"Sol"},{id:"claude-opus-5",label:"Opus"}];',
   'var workspaceSection="overview",selectedId="j1",showArchived=false,stageFilter=null,coverDispatchEnabled=true,screenDispatchEnabled=true,jevEnabled=true;',
-  'var emailProposals=[], tlDrafts={}; var TIMELINE_KIND_LABELS={phone:\"Phone\",video:\"Video\",onsite:\"On-site\",assessment:\"Assessment\",other:\"Other\"}; var expandedVersions=new Set(); var location={origin:"https://fit.example"};',
+  'var emailProposals=[], busyActions={}, tlDrafts={}; var TIMELINE_KIND_LABELS={phone:\"Phone\",video:\"Video\",onsite:\"On-site\",assessment:\"Assessment\",other:\"Other\"}; var expandedVersions=new Set(); var location={origin:"https://fit.example"};',
   'var journeyCache={}; var stageName=s=>({new:"New",reviewing:"Reviewing",applied:"Applied",interviewing:"Interviewing",rejected:"Rejected"})[s]||s; var daysText=v=>v==null?"—":v+" days";',
   ...[/var JOURNEY_COLORS = [^\n]*;/].map(pattern => script.match(pattern)?.[0] || ''),
   needed.map(grab).join("\n"),
