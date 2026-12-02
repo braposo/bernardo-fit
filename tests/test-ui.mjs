@@ -26,7 +26,7 @@ function grab(name) {
 }
 
 const needed = ["relativeTime", "timeHtml", "esc", "safeSourceUrl", "fmtDate", "fmtDateTime", "modelLabel", "countWords", "statsHtml", "staleHtml", "fmtChars",
-  "tierClass", "assessmentStatusHtml", "stageLabel", "stageOptions", "materialRow", "applicationMaterialRow", "runStateHtml", "versionRow", "versionsHtml", "questionsHtml", "timelineHtml", "timelineDateText", "interviewLine", "proposalMoveHtml", "proposalBodyHtml", "emailProposalsHtml", "ratingConfidence", "jevAssessmentHtml", "jobHtml", "pipelineItemHtml",
+  "tierClass", "assessmentStatusHtml", "stageLabel", "stageOptions", "materialRow", "applicationMaterialRow", "runStateHtml", "versionRow", "versionsHtml", "questionsHtml", "timelineHtml", "timelineDateText", "interviewLine", "proposalMoveHtml", "proposalButtonsHtml", "proposalBodyHtml", "emailProposalsHtml", "ratingConfidence", "jevAssessmentHtml", "jobHtml", "pipelineItemHtml",
   "journeyKey", "journeyDay", "journeyBadge", "journeyBodyHtml", "journeyHtml", "insightsKpi", "stageBadge"];
 const missing = needed.filter((name) => !grab(name));
 check("render helpers remain testable", missing.length === 0, missing);
@@ -35,7 +35,7 @@ const sandbox = [
   'var stages=["new","reviewing","applied","interviewing","offer","rejected","not_interested","expired"];',
   'var MODELS=[{id:"gpt-5.6-sol",label:"Sol"},{id:"claude-opus-5",label:"Opus"}];',
   'var workspaceSection="overview",selectedId="j1",showArchived=false,stageFilter=null,coverDispatchEnabled=true,screenDispatchEnabled=true,jevEnabled=true;',
-  'var emailProposals=[], tlDrafts={}; var TIMELINE_KIND_LABELS={phone:\"Phone\",video:\"Video\",onsite:\"On-site\",assessment:\"Assessment\",other:\"Other\"}; var expandedVersions=new Set(); var location={origin:"https://fit.example"};',
+  'var emailProposals=[], busyActions={}, tlDrafts={}; var TIMELINE_KIND_LABELS={phone:\"Phone\",video:\"Video\",onsite:\"On-site\",assessment:\"Assessment\",other:\"Other\"}; var expandedVersions=new Set(); var location={origin:"https://fit.example"};',
   'var journeyCache={}; var stageName=s=>({new:"New",reviewing:"Reviewing",applied:"Applied",interviewing:"Interviewing",rejected:"Rejected"})[s]||s; var daysText=v=>v==null?"—":v+" days";',
   ...[/var JOURNEY_COLORS = [^\n]*;/].map(pattern => script.match(pattern)?.[0] || ''),
   needed.map(grab).join("\n"),
@@ -93,7 +93,8 @@ const withProposal = render("overview", { stage: "applied" });
 check("Overview leads with the role's own email update, with Apply and Dismiss",
   (withProposal.match(/data-proposal-id=/g) || []).length === 1 && withProposal.indexOf("Email update") < withProposal.indexOf("data-score-gauge") &&
     /data-px-act="apply" data-px-id="p1"/.test(withProposal) && /data-px-act="dismiss" data-px-id="p1"/.test(withProposal) && /Final round · Video/.test(withProposal));
-check("an email that keeps the stage offers to add to the timeline", /Add to timeline/.test(R.proposalBodyHtml({ ...proposal, proposedStage: "applied" })));
+check("Overview hides a pending email update as soon as the role reaches its proposed stage",
+  !/data-proposal-id=/.test(render("overview", { stage: "interviewing" })));
 R.setEmailProposals([]);
 check("no review agent card, question or lean badge remains", !/data-agent-review|data-agent-decide|Agent: unsure|Question for you/.test(render("overview", { stage: "new", agentReview: { lean: "ask", question: "Q?" } }) + R.pipelineItemHtml({ ...base, stage: "new", agentReview: { lean: "ask" } })));
 check("unassessed overview has five empty gauge mounts", (overview.match(/data-score-gauge=/g) || []).length === 5 && (overview.match(/data-value=""/g) || []).length === 5);

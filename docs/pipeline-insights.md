@@ -1,6 +1,6 @@
 # Pipeline insights
 
-The admin **Dashboard** (`/admin`, the admin home; formerly the Insights view) opens on open email updates (status changes the daily email check proposes) and where every role is right now, each linking into the matching Jobs tab or stage. Below that it shows how roles move through the pipeline: where they drop out, how long each stage takes, what is waiting and what changed recently. It is read-only and derived; nothing new is stored.
+The admin **Dashboard** (`/admin`, the admin home; formerly the Insights view) opens on open email updates (status changes the daily email check proposes) and where every role is right now, each linking into the matching Jobs tab or stage. Below that it shows how roles move through the pipeline: where they drop out, how long each stage takes, what is waiting and what changed recently. Accept or dismiss an email update directly on the Dashboard using the same proposal actions as the role Overview. The pipeline analytics are derived from recorded activity.
 
 ## Data
 
