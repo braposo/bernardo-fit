@@ -6,7 +6,7 @@ import { initialSettingsDocument } from "../lib/sanity/settings-document.js";
 import { settingsFromDocument, withSettingsSnapshot, emailStatusSettings, ANALYSIS_SETTINGS_QUERY } from "../lib/sanity/analysis-settings.js";
 import { validateProposalInput, matchEmailToJobs, parseSender, personalSender, createStatusProposal, listStatusProposals,
   statusProposalDocumentId, openProposalItems, decideStatusProposal, resetStatusProposalsForTests, setStatusProposalClient,
-  PROPOSABLE_STAGES } from "../lib/status-proposals.js";
+  PROPOSABLE_STAGES, supersedeOpenProposals } from "../lib/status-proposals.js";
 import { validateInterviewFields, timelineView, timelineBriefInput, MAX_TIMELINE_ENTRIES, addTimelineEntry, timelineEntry } from "../lib/interview-timeline.js";
 import { listReviewDecisions, resetReviewDecisionsForTests } from "../lib/review-decisions.js";
 import { briefInputs, briefModelInput } from "../lib/brief-inputs.js";
@@ -14,7 +14,7 @@ import { briefFingerprint } from "../lib/generation-fingerprint.js";
 import { getJobAudit } from "../lib/job-audit.js";
 import { jobDetail } from "../lib/job-view.js";
 import { jobFields, jobFrom } from "../lib/sanity/codecs.js";
-import { saveJob, getJob } from "../lib/store.js";
+import { saveJob, getJob, mutateJob } from "../lib/store.js";
 import handler from "../api/admin/jobs.js";
 
 let passed = 0, failed = 0;
@@ -219,7 +219,8 @@ await test("apply to Rejected archives like a manual move; applying a stale card
   const live = await create({ stage: "applied", company: "Acme" });
   const round = (await asEnabled(() => routinePost(proposalBody(live.id, { proposedStage: "interviewing", interview,
     email: { ...proposalBody(live.id).email, threadId: "t-200", messageId: "m-200", from: "no-reply@greenhouse.io" } })))).body.proposal;
-  assert.equal((await call("PATCH", { query: { id: live.id }, body: { stage: "interviewing" } })).status, 200);
+  // Moved outside the PATCH path (which would dismiss the card), so the card is still open.
+  await mutateJob(live.id, () => ({ stage: "interviewing" }));
   const before = await getJob(live.id);
   const auditBefore = await getJobAudit(before);
   assert.equal((await call("POST", { body: { action: "apply-proposal", id: round.id } })).status, 200);
@@ -273,9 +274,64 @@ await test("open stage changes are listed with their job, newest first, for the 
   assert.ok(response.body.items.some(i => i.jobId === job.id && i.proposedStage === "rejected"));
   assert.equal((await call("PATCH", { query: { id: job.id }, body: { stage: "rejected" } })).status, 200);
   assert.deepEqual((await call("GET", { query: { emailProposals: "1" } })).body.items, []);
-  assert.equal((await listStatusProposals({ jobId: job.id })).length, 1);
+  assert.equal((await listStatusProposals({ jobId: job.id })).length, 0);
+  assert.equal((await listStatusProposals({ jobId: job.id, state: "dismissed" })).length, 1);
   const list = await call("GET");
   assert.equal("needsYouCount" in list.body, false);
+});
+
+await test("a proposal is history once the job has moved: hidden, dismissed as superseded, and not created for older email", async () => {
+  const jobs = [{ id: "m1", stage: "rejected", company: "Which?", role: "TLM", archived: true }];
+  const old = { id: "p1", jobId: "m1", state: "open", currentStage: "applied", proposedStage: "interviewing", summary: "s", interview: null,
+    confidence: 0.9, matchedBy: "thread", createdAt: "2026-11-12T10:00:00Z", email: { subject: "s", from: "a@b.co", date: "2026-11-11T09:00:00Z", link: "" } };
+  assert.deepEqual(openProposalItems([old], jobs), []);
+  assert.equal(openProposalItems([old], [{ ...jobs[0], stage: "applied" }]).length, 1);
+
+  // A manual stage change dismisses the job's open proposals; other jobs are untouched.
+  const job = await create(), other = await create({ company: "Other Co" });
+  const a = (await asEnabled(() => routinePost(proposalBody(job.id)))).body.proposal;
+  const b = (await asEnabled(() => routinePost(proposalBody(job.id, { proposedStage: "interviewing", email: { ...proposalBody(job.id).email, messageId: "m-200" } })))).body.proposal;
+  const c = (await asEnabled(() => routinePost(proposalBody(other.id)))).body.proposal;
+  assert.equal((await call("PATCH", { query: { id: job.id }, body: { notes: "no stage change" } })).status, 200);
+  assert.equal((await listStatusProposals({ jobId: job.id })).length, 2);
+  assert.equal((await call("PATCH", { query: { id: job.id }, body: { stage: "rejected" } })).status, 200);
+  const dismissed = await listStatusProposals({ state: "dismissed" });
+  assert.deepEqual(dismissed.map(p => p.id).sort(), [a.id, b.id].sort());
+  assert.ok(dismissed.every(p => p.dismissedReason === "superseded" && p.decidedAt));
+  assert.deepEqual((await listStatusProposals()).map(p => p.id), [c.id]);
+
+  // Apply marks its own proposal applied and dismisses the job's others.
+  const target = await create();
+  const keep = (await asEnabled(() => routinePost(proposalBody(target.id)))).body.proposal;
+  const rest = (await asEnabled(() => routinePost(proposalBody(target.id, { proposedStage: "interviewing", email: { ...proposalBody(target.id).email, messageId: "m-300" } })))).body.proposal;
+  const applied = await call("POST", { body: { action: "apply-proposal", id: keep.id } });
+  assert.equal(applied.status, 200);
+  assert.deepEqual([applied.body.proposal.state, applied.body.proposal.dismissedReason], ["applied", ""]);
+  const all = await listStatusProposals({ state: "all", jobId: target.id });
+  assert.deepEqual(all.map(p => [p.id, p.state, p.dismissedReason]).sort(), [[keep.id, "applied", ""], [rest.id, "dismissed", "superseded"]].sort());
+  // A manual dismiss records no reason, and the helper never throws.
+  const manual = (await asEnabled(() => routinePost(proposalBody(other.id, { email: { ...proposalBody(other.id).email, messageId: "m-400" } })))).body.proposal;
+  assert.equal((await call("POST", { body: { action: "dismiss-proposal", id: manual.id } })).body.proposal.dismissedReason, "");
+  setStatusProposalClient({ fetch: async () => { throw new Error("down"); } });
+  await supersedeOpenProposals(other.id);
+
+  // Email older than the job's latest stage change is history; newer email is not.
+  setStatusProposalClient(null);
+  const settings = { enabled: true, minimumConfidence: 0.6 };
+  const moved = { id: "mv", company: "Acme", role: "EM", stage: "rejected" };
+  const at = () => "2026-11-20T00:00:00Z";
+  const stale = await createStatusProposal(proposalBody("mv", { proposedStage: "interviewing" }), { job: moved, settings, latestStageChange: at });
+  assert.deepEqual([stale.created, stale.reason], [false, "superseded"]);
+  const fresh = await createStatusProposal(proposalBody("mv", { proposedStage: "interviewing", email: { ...proposalBody("mv").email, date: "2026-11-21T00:00:00Z" } }), { job: moved, settings, latestStageChange: at });
+  assert.equal(fresh.created, true);
+  const unread = await createStatusProposal(proposalBody("mv", { proposedStage: "interviewing", email: { ...proposalBody("mv").email, messageId: "m-500" } }),
+    { job: moved, settings, latestStageChange: () => { throw new Error("kv down"); } });
+  assert.equal(unread.created, true);
+  // The real audit read: the job's own stage change is recorded, so older email is skipped.
+  const real = await create();
+  assert.equal((await call("PATCH", { query: { id: real.id }, body: { stage: "interviewing" } })).status, 200);
+  const viaAudit = await createStatusProposal(proposalBody(real.id, { proposedStage: "offer" }), { job: await getJob(real.id), settings });
+  assert.deepEqual([viaAudit.created, viaAudit.reason], [false, "superseded"]);
 });
 
 await test("timeline entries are added, edited and removed by hand", async () => {
