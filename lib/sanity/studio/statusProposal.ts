@@ -37,6 +37,7 @@ export const statusProposal = defineType({
     defineField({name: 'state', title: 'State', type: 'string', readOnly: true,
       options: {list: [{title: 'Open', value: 'open'}, {title: 'Applied', value: 'applied'}, {title: 'Dismissed', value: 'dismissed'}]}}),
     defineField({name: 'appliedFromStage', title: 'Stage before applying', type: 'string', readOnly: true, options: {list: stages}}),
+    defineField({name: 'dismissedReason', title: 'Dismissed because', type: 'string', readOnly: true, options: {list: [{title: 'Superseded by a later stage change', value: 'superseded'}]}}),
     readOnly('createdAt', 'Proposed', 'datetime'),
     readOnly('decidedAt', 'Decided', 'datetime'),
   ],

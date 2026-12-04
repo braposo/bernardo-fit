@@ -26,8 +26,9 @@ The routine itself is not part of the app. It is created by hand, after Bernardo
 | `state` | `open`, `applied` or `dismissed` |
 | `createdAt`, `decidedAt` | ISO times; `decidedAt` is null while open |
 | `appliedFromStage` | The job's stage just before Apply, null otherwise |
+| `dismissedReason` | `superseded` when the proposal was dismissed automatically because the job moved; null for a manual dismiss |
 
-Proposals are written once by the routine. Only `state`, `decidedAt` and `appliedFromStage` change, once, guarded by the document revision so two decisions cannot both land. Without Sanity storage (`SANITY_CONTENT_ENABLED` unset: tests and offline development) proposals stay in memory.
+Proposals are written once by the routine. Only `state`, `decidedAt`, `appliedFromStage` and `dismissedReason` change, once, guarded by the document revision so two decisions cannot both land. Without Sanity storage (`SANITY_CONTENT_ENABLED` unset: tests and offline development) proposals stay in memory.
 
 ### On the job
 
@@ -100,12 +101,13 @@ At most five candidates, best first, archived jobs included. Signals: `thread` (
 | 200 | `{ created: false, reason: "duplicate", proposal }` | A proposal for this message and job already exists (the existing one is returned, unchanged) |
 | 200 | `{ created: false, reason: "low-confidence" }` | Below `minimumConfidence` |
 | 200 | `{ created: false, reason: "already-at-stage" }` | The job is already at `proposedStage`, including emails with interview details |
+| 200 | `{ created: false, reason: "superseded" }` | The email is older than the job's latest stage change (`status.changed` audit event), so it is history |
 | 400 | `{ error }` | Invalid body |
 | 401 | `{ error }` | Missing or wrong secret |
 | 403 | `{ error }` | Proposals are disabled or unpublished |
 | 404 | `{ error }` | No job with that ID |
 
-`proposal` is `{ id, jobId, company, role, currentStage, proposedStage, interview, summary, matchedBy, confidence, email: { threadId, messageId, subject, from, date, link }, state, createdAt, decidedAt, appliedFromStage }` (empty strings for unset times).
+`proposal` is `{ id, jobId, company, role, currentStage, proposedStage, interview, summary, matchedBy, confidence, email: { threadId, messageId, subject, from, date, link }, state, createdAt, decidedAt, appliedFromStage, dismissedReason }` (empty strings for unset times).
 
 ### For the admin
 
@@ -132,6 +134,8 @@ If the job reaches the proposed stage before Apply, the existing Apply request c
   "confidence": 0.9, "matchedBy": "domain",
   "email": { "subject": "…", "from": "…", "date": "…", "link": "https://mail.google.com/…" }, "createdAt": "…" }
 ```
+
+**Only new status changes appear.** A proposal is shown only while the job is still at the stage it had when the proposal was made (`currentStage`). Once the job moves, by hand or by applying another proposal, its other open proposals are history: they are hidden at once and dismissed automatically with `dismissedReason: "superseded"` (the proposal being applied stays `applied`). New proposals for an email dated before the job's latest stage change are not created. Existing ones can be cleaned up with `node --env-file=.env.local scripts/dismiss-superseded-email-proposals.mjs [--dry-run]`.
 
 `company`, `role` and `stage` are the job's current values. A failed proposal read leaves them out instead of failing the list.
 
@@ -167,7 +171,7 @@ Send the header x-routine-secret with the value of the EMAIL_ROUTINE_SECRET envi
    - confidence: 0 to 1, how sure you are of both the job and the meaning. Below 0.6 the server will not save it.
    - matchedBy: the candidate's matchedBy from step 2.
    - email.date: the message's date in ISO 8601 UTC. email.link: https://mail.google.com/mail/u/0/#all/<threadId>.
-   It is safe to send the same message twice: the server answers created: false with reason "duplicate". "already-at-stage" and "low-confidence" are also fine. On a 400, fix the payload once; on 401, 403 or a 5xx, stop and report the error.
+   It is safe to send the same message twice: the server answers created: false with reason "duplicate". "already-at-stage", "superseded" and "low-confidence" are also fine. On a 400, fix the payload once; on 401, 403 or a 5xx, stop and report the error.
 
 5. Finish with a short report: how many messages you read, the proposals created (company and summary), and what you skipped and why. Do not include email bodies or personal details beyond company names and the summaries.
 
