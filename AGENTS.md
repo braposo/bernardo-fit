@@ -4,6 +4,8 @@
 This project has Trigger.dev agent skills installed in `.agents/skills/`. Before writing or changing Trigger.dev code (background tasks, scheduled tasks, realtime, or chat.agent AI agents), load the most relevant skill: `trigger-authoring-chat-agent`, `trigger-authoring-tasks`, `trigger-chat-agent-advanced`, `trigger-cost-savings`, `trigger-getting-started`, `trigger-realtime-and-frontend`.
 <!-- TRIGGER.DEV SKILLS END -->
 
+Claude Code loads these skills from `.claude/skills/`, where each entry is a relative symlink into `.agents/skills/`. Edit the files under `.agents/skills/` only, and add a matching link when a skill is added. On Windows, checkout needs Git `core.symlinks=true` (and permission to create symlinks), otherwise the links arrive as plain text files and Claude Code will not find the skills.
+
 ## Sanity as the source of truth
 
 - Use Sanity for new persistent application data, discovery data, editorial content, prompts, screening rules and user-editable configuration. Read published documents through the existing server-side Sanity adapters and task/request snapshots.
@@ -46,7 +48,7 @@ This project has Trigger.dev agent skills installed in `.agents/skills/`. Before
 
 - Make every repository change on a dedicated branch and open a GitHub pull request.
 - Never commit or push directly to `main` or `master` unless the user explicitly requests that exact action.
-- If work starts while `main` or `master` is checked out, create a `codex/` feature branch before editing or committing.
+- If work starts while `main` or `master` is checked out, create a `braposo/<topic>` feature branch before editing or committing.
 - Keep the pull request focused. Do not merge it unless the user explicitly asks you to merge it.
 - Treat the pull request checks as the authoritative full validation for the change.
 
