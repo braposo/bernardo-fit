@@ -6,6 +6,7 @@ import {renderPublicApplication} from '../lib/handlers/application.js';
 import {getSharedReport} from '../lib/store.js';
 import {publicReport} from '../lib/report.js';
 import {generalCvPageAvailable} from '../lib/general-cv-availability.js';
+import {sampleMode} from '../lib/sample-mode.js';
 import {
   loadPublicPage,
   DEMO_QUERY,
@@ -36,6 +37,11 @@ export function createSiteHandler(getClient = createContentClient, applicationHa
     if (slug === "application") return applicationHandler(req, res);
     if (!["home", "cv", "letter", "download"].includes(slug))
       return res.status(404).end();
+    // A sample preview has no content store: the general CV is the public one.
+    if (sampleMode && slug === "download") {
+      res.setHeader("Location", "https://fit.bernardoraposo.com/bernardo-raposo-cv.pdf");
+      return res.status(302).end();
+    }
     try {
       const client = getClient();
       // Shared report links (/?r=) open the current fit page design: the job's live

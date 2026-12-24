@@ -1,3 +1,6 @@
+import { sampleMode } from "../../lib/sample-mode.js";
+import { ensureSampleData } from "../../lib/sample-data.js";
+import { linkCheckEligible } from "../../lib/link-check-work.js";
 import { withSettingsHandler } from "../../lib/sanity/settings-handler.js";
 import { requireAdmin, makeViewToken } from "../../lib/admin.js";
 import {
@@ -25,7 +28,6 @@ import { appendAudit, auditEvent } from "../../lib/job-audit.js";
 import { getJobHistory } from "../../lib/job-history.js";
 import { readJobUsage } from "../../lib/usage.js";
 import { jevEnabled } from "../../lib/jev.js";
-import { reviewingGenerationResult } from "../../lib/reviewing-generation.js";
 import { getApplicationCvSummaries } from "../../lib/application-cv-store.js";
 import { applicationCvFields, generalCvFields } from "../../lib/application-cv-view.js";
 import { listFilteredJobs, countFilteredJobs, moveFilteredJob, clearFilteredJobs, filteredJobRetentionDays } from "../../lib/filtered-jobs.js";
@@ -59,6 +61,7 @@ async function handler(req, res) {
   res.setHeader("Cache-Control", "private, no-store");
 
   try {
+    if (sampleMode) await ensureSampleData();
     if (req.method === "GET") {
       if (req.query?.overview === "1") return res.status(200).json(await pipelineOverviewResponse(req.query));
       if (req.query?.reviewReasons === "1") return res.status(200).json(await reviewReasonOptions());
@@ -101,7 +104,7 @@ async function handler(req, res) {
       const ids = jobs.map((j) => j.fitReportId).filter(Boolean);
       const [stats, analysed, unlinked, activeRuns, applications, generalCv, filteredCount] = await Promise.all([
         getStats(ids), getReportSources(ids), findUnlinkedReportIds(all),
-        getActiveRuns(["jev-score-all", "adopt"]),
+        getActiveRuns(["jev-score-all", "adopt", "link-check-all"]),
         getApplicationCvSummaries(jobs.map(job => job.id)),
         generalCvFields(),
         countFilteredJobs().catch(() => null),
@@ -131,6 +134,8 @@ async function handler(req, res) {
         features: { coverDispatchEnabled: coverDispatchEnabled(), screenDispatchEnabled: screenDispatchEnabled(), jevEnabled: jevEnabled() },
         viewingArchived: onlyArchived,
         activeRuns,
+        sample: sampleMode,
+        linkCheckIds: all.filter(linkCheckEligible).map(j => j.id),
       });
       return;
     }
@@ -143,6 +148,11 @@ async function handler(req, res) {
         const job = body.id ? await getJob(body.id) : null;
         if (!job || !Object.hasOwn(labels, body.event)) return res.status(400).json({ error: "Invalid job activity" });
         await appendAudit("job", job.id, auditEvent("admin." + body.event, labels[body.event], "", { actor: "admin" }));
+        return res.status(200).json({ ok: true });
+      }
+
+      if (body.action === "reset-sample" && sampleMode) {
+        await ensureSampleData({ reset: true });
         return res.status(200).json({ ok: true });
       }
 
@@ -197,8 +207,8 @@ async function handler(req, res) {
         return;
       }
       const saved = await saveJob(body);
-      const { job, generationErrors } = await reviewingGenerationResult(saved);
-      res.status(200).json({ job: { ...jobDetail(job), ...await cvWriteFields(job, generationErrors) }, generationErrors });
+      const generationErrors = [];
+      res.status(200).json({ job: { ...jobDetail(saved), ...await cvWriteFields(saved, generationErrors) }, generationErrors });
       return;
     }
 

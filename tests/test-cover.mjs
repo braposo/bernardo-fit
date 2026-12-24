@@ -116,11 +116,11 @@ await settleRun({ jobId: noFit.id, runId: 'stale-run' }, { field: 'jevRun' }, { 
 check('old terminal lookup keeps a newer assessment locked', (await store.getJob(noFit.id)).jevRun.status === 'queued');
 res = mockRes();
 await coverHandler({ method: "POST", headers: hdrs, body: { id: noFit.id, requestId: "request02" } }, res);
-check("refuses without an analysis", res.statusCode === 409, res.statusCode);
-check("says why", /fit analysis first/i.test(res.body.error), res.body.error);
+check("refuses without a job description", res.statusCode === 409, res.statusCode);
+check("says why", /job description first/i.test(res.body.error), res.body.error);
 
 const rid = await store.saveReport({ job_title: "Head of Eng", company: "Sanity", job_description: "jd", created_at: new Date().toISOString() });
-const job = await store.saveJob({ company: "Sanity", role: "Head of Eng", fitReportId: rid });
+const job = await store.saveJob({ company: "Sanity", role: "Head of Eng", jobDescription: "Lead the platform engineering organisation.", fitReportId: rid });
 const generated = await generate(job.id);
 check("generates", generated.outcome === "completed", generated);
 check("returns a word count", typeof generated.words === "number");

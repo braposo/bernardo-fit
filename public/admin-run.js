@@ -4,6 +4,7 @@ export function coverPhaseText(run) {
   if (run?.status === "WAITING") return "Waiting…";
   if (run?.status === "DELAYED") return "Scheduled…";
   if (run?.phase === "fetching") return "Fetching job details…";
+  if (run?.phase === "checking-links") return "Checking the job links…";
   if (run?.phase === "checking") return "Checking it isn’t already in your pipeline…";
   if (run?.phase === "scoring") return "Assessing fit…";
   if (run?.phase === "researching") return "Researching…";
@@ -25,6 +26,15 @@ export function workCompletion(out) {
     return { text: out?.d?.error || "Background work failed.", tone: "err", open: false };
   }
   if (out.d?.result?.outcome === "superseded") return { text: "This result no longer matches the role’s current request or inputs.", tone: "", open: false };
+  if (out.d.kind === "link-check") {
+    const outcome = out.d.result?.outcome;
+    return { text: outcome === "expired" ? "Closed: moved to Expired and archived" : outcome === "open" ? "Still open"
+      : outcome === "skipped" ? "Not checked: the role changed" : "Couldn’t confirm; the role stays where it is", tone: "ok", open: false };
+  }
+  if (out.d.kind === "link-check-all") {
+    const r = out.d.result || {};
+    return { text: `${r.checked || 0} checked · ${r.expired || 0} closed and archived · ${r.inconclusive || 0} couldn’t be confirmed`, tone: "ok", open: false };
+  }
   if (out.d.kind === "application") {
     if (out.d.result?.outcome === "completed" && out.d.result.publication === "saved") return { text: "Fit page and CV saved · applied version kept live", tone: "ok", open: false };
     if (out.d.result?.outcome === "completed") return { text: "Fit page and CV ready", tone: "ok", open: false };

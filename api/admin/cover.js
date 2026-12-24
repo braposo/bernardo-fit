@@ -1,3 +1,8 @@
+import { sampleMode } from "../../lib/sample-mode.js";
+import { ensureSampleData, sampleFetch } from "../../lib/sample-data.js";
+import { eligibleLinkCheckIds, executeLinkCheck, linkCheckEligible, summariseLinkChecks } from "../../lib/link-check-work.js";
+import { executeCoverWork } from "../../lib/cover-work.js";
+import { checkAndCountRate } from "../../lib/store.js";
 import { realtimeCredentials } from "../../lib/realtime-token.js";
 import { withSettingsHandler } from "../../lib/sanity/settings-handler.js";
 import { assertStorageDispatch } from "../../lib/task-policy.js";
@@ -29,6 +34,8 @@ const SPECS = {
   "analyse-all": { taskId: ANALYSE_ALL_TASK_ID, global: true, statusOnly: true },
   "jev-score-all": { taskId: SCORE_LISTED_TASK_ID, global: true },
   adopt: { taskId: ADOPT_TASK_ID, global: true },
+  "link-check": { taskId: "job-link-check", field: "linkRun" },
+  "link-check-all": { taskId: "job-link-sweep", global: true },
   ingest: { taskId: null, global: true, statusOnly: true },
 };
 const validRequestId = (value) => /^[a-zA-Z0-9_-]{8,100}$/.test(String(value || "")) ? String(value) : "";
@@ -134,8 +141,9 @@ async function handler(req, res) {
       });
     }
     if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
-    assertStorageDispatch();
     const body = req.body || {};
+    if (sampleMode && body.action !== "review") return await runSample(req, res, body);
+    if (!sampleMode) assertStorageDispatch();
     if (body.action === "review") {
       const resolved = await resolveGenerationReview(body);
       return res.status(200).json({ review: resolved.review });
@@ -146,6 +154,7 @@ async function handler(req, res) {
     const ownerId = spec?.global ? "batch" : String(body.id || "");
     if (!requestId || !spec || !ownerId) return res.status(400).json({ error: "Missing id, valid kind, or valid requestId" });
     if (spec.statusOnly) return res.status(400).json({ error: "This work starts from its dedicated input endpoint." });
+    if (kind === "link-check" && !linkCheckEligible(await getJob(ownerId))) return res.status(409).json({ error: "Only New and Reviewing roles are checked." });
     const recovered = await getReceiptForRequest(kind, ownerId, requestId);
     if (recovered) {
       await restoreRunPointer(recovered, spec);
@@ -199,6 +208,33 @@ async function handler(req, res) {
     }
   } catch (error) {
     res.status(error.status || 500).json({ error: error.message || "Unexpected error", ...(error.code ? { code: error.code } : {}), detail: error.detail });
+  }
+}
+
+// A preview on sample data has no workers, so the work runs in this request.
+async function runSample(req, res, body) {
+  await ensureSampleData();
+  const kind = String(body.kind || "cover");
+  if (kind === "link-check" || kind === "link-check-all") {
+    const ids = kind === "link-check" ? [String(body.id || "")] : await eligibleLinkCheckIds();
+    const results = [];
+    for (const id of ids) results.push(await executeLinkCheck(id, { fetchPage: sampleFetch }));
+    return res.status(200).json({ sample: true, kind, result: kind === "link-check" ? results[0] : summariseLinkChecks(results) });
+  }
+  if (kind !== "cover") return res.status(503).json({ error: "This preview runs on sample data. Only link checks and cover letters work here." });
+  const resolved = await resolveGenerationReview(body);
+  assertReviewedScope(body, resolved);
+  if (!(await checkAndCountRate("sample-cover", 30, 86400)).allowed) return res.status(429).json({ error: "This preview has written its letters for today." });
+  const jobId = String(body.id), requestId = validRequestId(body.requestId);
+  if (!requestId) return res.status(400).json({ error: "Missing requestId" });
+  await mutateJob(jobId, () => ({ coverRun: { requestId, runId: "", model: resolved.model, fingerprint: resolved.workFingerprint,
+    status: "dispatching", startedAt: new Date().toISOString(), finishedAt: "" } }));
+  try {
+    const result = await executeCoverWork({ jobId, requestId, fingerprint: resolved.workFingerprint, ...resolved.payload });
+    return res.status(200).json({ sample: true, kind, result });
+  } catch (error) {
+    await mutateJob(jobId, current => ({ coverRun: { ...current.coverRun, status: "failed", finishedAt: finished() } }));
+    throw error;
   }
 }
 

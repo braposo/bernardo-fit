@@ -26,7 +26,7 @@ function grab(name) {
 }
 
 const needed = ["relativeTime", "timeHtml", "esc", "safeSourceUrl", "fmtDate", "fmtDateTime", "modelLabel", "countWords", "statsHtml", "staleHtml", "fmtChars",
-  "tierClass", "assessmentStatusHtml", "stageLabel", "stageOptions", "materialRow", "applicationMaterialRow", "runStateHtml", "versionRow", "versionsHtml", "questionsHtml", "timelineHtml", "timelineDateText", "interviewLine", "proposalMoveHtml", "proposalButtonsHtml", "proposalBodyHtml", "emailProposalsHtml", "ratingConfidence", "jevAssessmentHtml", "jobHtml", "pipelineItemHtml",
+  "tierClass", "assessmentStatusHtml", "stageLabel", "stageOptions", "materialRow", "generalCvRow", "earlierDocumentsRow", "roleLink", "linkStatusText", "roleLinksHtml", "runStateHtml", "versionRow", "versionsHtml", "questionsHtml", "timelineHtml", "timelineDateText", "interviewLine", "proposalMoveHtml", "proposalButtonsHtml", "proposalBodyHtml", "emailProposalsHtml", "ratingConfidence", "jevAssessmentHtml", "jobHtml", "pipelineItemHtml",
   "journeyKey", "journeyDay", "journeyBadge", "journeyBodyHtml", "journeyHtml", "insightsKpi", "stageBadge"];
 const missing = needed.filter((name) => !grab(name));
 check("render helpers remain testable", missing.length === 0, missing);
@@ -37,7 +37,7 @@ const sandbox = [
   'var workspaceSection="overview",selectedId="j1",showArchived=false,stageFilter=null,coverDispatchEnabled=true,screenDispatchEnabled=true,jevEnabled=true;',
   'var emailProposals=[], busyActions={}, tlDrafts={}; var TIMELINE_KIND_LABELS={phone:\"Phone\",video:\"Video\",onsite:\"On-site\",assessment:\"Assessment\",other:\"Other\"}; var expandedVersions=new Set(); var location={origin:"https://fit.example"};',
   'var journeyCache={}; var stageName=s=>({new:"New",reviewing:"Reviewing",applied:"Applied",interviewing:"Interviewing",rejected:"Rejected"})[s]||s; var daysText=v=>v==null?"—":v+" days";',
-  ...[/var JOURNEY_COLORS = [^\n]*;/].map(pattern => script.match(pattern)?.[0] || ''),
+  ...[/var JOURNEY_COLORS = [^\n]*;/, /var CHECKED_STAGES = [^\n]*;/].map(pattern => script.match(pattern)?.[0] || ''),
   needed.map(grab).join("\n"),
   'return {journeyCache,journeyBodyHtml,timelineHtml,proposalBodyHtml,setEmailProposals(v){emailProposals=v},jobHtml,pipelineItemHtml,questionsHtml,countWords,versionRow,setSection(v){workspaceSection=v},setFilter(v){stageFilter=v}};',
 ].join("\n");
@@ -140,14 +140,15 @@ check("overview uses model-neutral action copy", overview.includes('>Assess fit<
 check("stale summary is withheld", !render("overview", { jevStale: true, overviewSummary: { position: "Old summary", fit: "Old fit" } }).includes("Old summary"));
 check("a refreshed assessment cannot display cached prose from another assessment", !render("overview", { jevAssessment: { dimensions: [], assessedAt: "2026-09-22" }, overviewSummary: { assessedAt: "2026-09-21", position: "Old summary", fit: "Old fit" } }).includes("Old summary"));
 console.log("\n--- materials ---");
-const materials = render("materials", { briefStale: true, researchStale: true });
-for (const label of ["Open fit page", "Open letter", "Open CV", "Download CV", "Open previous brief", "Open research"]) check(label + " is present", materials.includes(label));
+const materials = render("materials", { briefStale: true, researchStale: true, generalCv: { available: true, downloadUrl: "/bernardo-raposo-cv.pdf" } });
+for (const label of ["Download general CV", "Open fit page", "Open letter", "Open CV", "Download CV", "Open previous brief", "Open research"]) check(label + " is present", materials.includes(label));
 check("CV and cover letter remain separate", !materials.includes("Open CV + letter") && !/combined=1/.test(html));
 check("cover-letter generation remains explicit", /data-act="cover"/.test(materials));
-check("saved documents use outline regeneration actions", [...materials.matchAll(/class="generation generation-outline" data-act="(appgenerate|cover|briefrewrite|researchrefresh)"/g)].length === 4);
+check("saved documents use outline regeneration actions", [...materials.matchAll(/class="generation generation-outline" data-act="(appgenerate|cover|briefrewrite|researchrefresh)"/g)].length === 3);
 const fresh = render("materials", { fitReportId: "", applicationCv: null, hasCoverLetter: false, hasBrief: false, hasResearch: false });
-check("first-generation actions retain their filled style", /class="generation" data-act="appgenerate"/.test(fresh));
-check("fit analysis and CV are generated together", fresh.includes(">Generate fit page &amp; CV<") && !/data-act="(runfit|regen|cvgenerate)"/.test(fresh));
+check("first-generation actions retain their filled style", /class="generation" data-act="cover"/.test(fresh));
+check("no personalised page or CV can be generated", !/data-act="(appgenerate|runfit|regen|cvgenerate)"/.test(materials + fresh) && !fresh.includes('data-document="cv"'));
+check("a cover letter needs no fit analysis", !/data-act="cover"[^>]*disabled/.test(fresh));
 check("an old review state is not shown as a gate", !/review/i.test(render("materials", { applicationCv: { currentVersionId: "cv2", status: "needs_review", validationStatus: "needs_review", downloadUrl: "/fit/example/cv.pdf" } }).match(/data-document="cv"[\s\S]*?<\/section>/)[0]));
 check("stale brief remains openable", actions(materials).includes("briefopen"));
 check("visible cost legend is removed", !materials.includes("Sparkle actions"));
@@ -165,6 +166,13 @@ for (const field of ["company", "role", "location", "salary", "sourceUrl", "jobD
 check("notes disclose AI use", /notes may be used as context/i.test(context));
 const activity = render("activity");
 check("versions live within document cards", !/Output versions/.test(activity) && (materials.match(/data-act="document-versions"/g)||[]).length === 4);
+
+console.log("\n--- role links ---");
+const linked = render("overview", { stage: "new", sourceUrl: "https://www.linkedin.com/jobs/view/1", applicationUrl: "https://boards.greenhouse.io/acme/jobs/2" });
+check("listing and application page are separate buttons", linked.includes("Original listing") && linked.includes("Application page") && actions(linked).includes("linkcheck"));
+check("LinkedIn applications say so", render("overview", { stage: "new", applicationUrl: "https://www.linkedin.com/jobs/view/1", linkCheck: { status: "open", apply: "linkedin", reason: "Open on LinkedIn", checkedAt: "2026-09-01T00:00:00Z" } }).includes("Apply on LinkedIn"));
+check("applied roles offer no check", !actions(render("overview", { stage: "applied" })).includes("linkcheck"));
+check("an unsafe application address is not linked", !render("overview", { stage: "new", applicationUrl: "javascript:alert(1)" }).includes("data-apply-open"));
 check("record management is separate", /Record management/.test(activity));
 const version = R.versionRow({ vid: "v1", at: "2026-09-01", model: "gpt-5.6-sol", active: false, score: 88 }, "fit");
 check("version history ignores historical scores", !version.includes("score 88"));

@@ -188,9 +188,13 @@ A second daily source runs at **09:15 Europe/London**, after the LinkedIn scan o
 
 When a job leaves **New**, the admin asks why, with one-tap reasons and an optional note. Each move out of New is saved as a `reviewDecision` document in Sanity (the job, its fit score, where it moved, the reasons and the note), so there is a record of what gets advanced and what gets dropped. The quick picks come from the published `reviewReasons` settings, followed by the reasons used most often before. See [Review decisions](docs/review-decisions.md).
 
+## Job link checks
+
+New and Reviewing roles are checked daily, and on demand, to see whether the posting is still open and where to apply. Closed roles move to Expired and are archived. See [docs/job-link-checks.md](docs/job-link-checks.md).
+
 ## Cover letters
 
-Any row with a fit analysis gets a **Write cover letter** button. The API admits a small ID-only request and Trigger.dev performs the durable generation with bounded retries and concurrency. Letter bodies and version history live under separate artifact keys; the job retains only the active artifact pointer, summary and current run pointer. Existing embedded letters remain readable and migrate when rewritten or selected. Completion opens a printable A4 page with the print dialog already up, so exporting a PDF is one click and a save. For applications that accept only one attachment, **Open CV + letter** prints the existing CV as page one and the saved letter as page two.
+An application is the general CV plus a cover letter written for the role. Any row with a job description gets a **Generate cover letter** button; it needs no fit analysis. The API admits a small ID-only request and Trigger.dev performs the durable generation with bounded retries and concurrency. Letter bodies and version history live under separate artifact keys; the job retains only the active artifact pointer, summary and current run pointer. Existing embedded letters remain readable and migrate when rewritten or selected. Completion opens a printable A4 page with the print dialog already up, so exporting a PDF is one click and a save.
 
 There is no server-side PDF renderer. The template carries correct `@page { size: A4; margin: 0 }` print CSS, so the browser produces a proper vector PDF with selectable text and real fonts. Headless Chromium on Vercel would add ~50MB of bundle, multi-second cold starts and a Chromium version to keep pinned, in exchange for saving one keystroke. Client-side libraries were worse again: html2canvas rasterises the page, which would throw away the typography the design exists for.
 
