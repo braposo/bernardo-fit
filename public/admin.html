@@ -526,6 +526,10 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
   var MODEL_LABELS = { "gpt-5.6-sol": "Sol 5.6", "claude-opus-5": "Opus 5", "claude-sonnet-5": "Sonnet 5" };
   var MODEL_KEY = "fit.model";
   var model = localStorage.getItem(MODEL_KEY) || "gpt-6.1-sol";
+  // Cover letters default to Claude and remember their own choice.
+  var COVER_MODEL_KEY = "fit.coverModel", COVER_DEFAULT = "claude-sonnet-5-5";
+  var coverModel = localStorage.getItem(COVER_MODEL_KEY) || COVER_DEFAULT;
+  if (!MODELS.some(function (m) { return m.id === coverModel; })) coverModel = COVER_DEFAULT;
   var economyAnswers = localStorage.getItem("fit.economyAnswers") !== "false";
   if (!MODELS.some(function (m) { return m.id === model; })) model = "gpt-6.1-sol";
   function modelLabel(id) {
@@ -592,6 +596,8 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
   function boardActive() { return boardAllowed() && pipelineView === 'board' && !selectedId && !stageFilter; }
   var attachedCoverWatches = {};
   var activeRuns = {};
+  var linkCheckIds = [];
+  var sampleData = false;
   var coverDispatchEnabled = true;
   var screenDispatchEnabled = true;
   var jevEnabled = false;
@@ -799,7 +805,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
   var watchedActions = new Map();
   var recoveringActions = new Map();
   var finishedRuns = new Set();
-  var actionNames = { application: 'Fit page & CV', cover: 'Cover letter', cv: 'Customised CV', research: 'Company research', brief: 'Screen brief', 'prepare-screen': 'Interview preparation', analyse: 'Fit analysis', regenerate: 'Fit analysis', answer: 'Application answer', 'jev-score': 'Fit assessment', 'jev-score-all': 'Listed role assessments', adopt: 'Add reports', ingest: 'Import roles' };
+  var actionNames = { application: 'Fit page & CV', 'link-check': 'Link check', 'link-check-all': 'Job link checks', cover: 'Cover letter', cv: 'Customised CV', research: 'Company research', brief: 'Screen brief', 'prepare-screen': 'Interview preparation', analyse: 'Fit analysis', regenerate: 'Fit analysis', answer: 'Application answer', 'jev-score': 'Fit assessment', 'jev-score-all': 'Listed role assessments', adopt: 'Add reports', ingest: 'Import roles' };
   function actionKey(id, kind, questionId) {
     return [id || 'batch', kind === 'regenerate' ? 'analyse' : kind === 'brief' ? 'prepare-screen' : kind, questionId || ''].join(':');
   }
@@ -813,6 +819,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
       (kind === 'research' && pendingActions.has(actionKey(id, 'prepare-screen'))) ||
       ((kind === 'prepare-screen' || kind === 'brief') && pendingActions.has(actionKey(id, 'research'))) ||
       (kind === 'jev-score' && pendingActions.has(actionKey('batch', 'jev-score-all'))) ||
+      (kind === 'link-check' && pendingActions.has(actionKey('batch', 'link-check-all'))) ||
       (kind === 'application' && (pendingActions.has(actionKey(id, 'analyse')) || pendingActions.has(actionKey(id, 'cv')))) ||
       ((kind === 'analyse' || kind === 'cv') && pendingActions.has(actionKey(id, 'application'))) ||
       (kind === 'jev-score-all' && Array.from(pendingActions.values()).some(function (action) { return action.kind === 'jev-score'; }));
@@ -820,7 +827,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
   function applyActionLocks() {
     document.querySelectorAll('.row-item').forEach(function (row) {
       var id = row.getAttribute('data-id');
-      var kinds = { appgenerate: 'application', cover: 'cover', briefrewrite: 'prepare-screen', researchrefresh: 'research', jevscore: 'jev-score', qdraft: 'answer' };
+      var kinds = { linkcheck: 'link-check', cover: 'cover', briefrewrite: 'prepare-screen', researchrefresh: 'research', jevscore: 'jev-score', qdraft: 'answer' };
       row.querySelectorAll('[data-act]').forEach(function (button) {
         var kind = kinds[button.getAttribute('data-act')];
         if (!kind) return;
@@ -830,7 +837,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
         }
       });
     });
-    [['adopt', 'adopt'], ['assesslisted', 'jev-score-all']].forEach(function (entry) {
+    [['adopt', 'adopt'], ['assesslisted', 'jev-score-all'], ['checklinks', 'link-check-all']].forEach(function (entry) {
       var button = document.getElementById(entry[0]);
       if (button && actionBusy('batch', entry[1])) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
     });
@@ -864,7 +871,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
     var toastId = 'run:' + runId;
     pendingActions.set(key, { id: id, kind: kind, questionId: questionId, runId: runId });
     persistActions(); applyActionLocks();
-    var href = id && id !== 'batch' ? '/admin?job=' + encodeURIComponent(id) + '&section=' + (kind === 'jev-score' ? 'overview' : 'materials') : '/admin?collection=jobs';
+    var href = id && id !== 'batch' ? '/admin?job=' + encodeURIComponent(id) + '&section=' + (kind === 'jev-score' || kind === 'link-check' ? 'overview' : 'materials') : '/admin?collection=jobs';
     taskToast(toastId, { title: actionTitle(id, kind), message: 'Queued…', terminal: false, tone: 'pending', href: href, linkLabel: id === 'batch' ? 'Open pipeline' : 'Open role' }, key);
     var watching = watchRun(runId, function (run) {
       var message = coverPhaseText(run);
@@ -928,7 +935,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
   }
   function recoverActions() {
     jobs.forEach(function (job) {
-      [['applicationRun','application'],['coverRun','cover'],['researchRun','research'],['prepareRun','prepare-screen'],['briefRun','brief'],['analysisRun','analyse'],['jevRun','jev-score']].forEach(function (entry) {
+      [['applicationRun','application'],['coverRun','cover'],['researchRun','research'],['prepareRun','prepare-screen'],['briefRun','brief'],['analysisRun','analyse'],['jevRun','jev-score'],['linkRun','link-check']].forEach(function (entry) {
         var run = job[entry[0]];
         if (run && run.runId && ['dispatching','queued'].indexOf(run.status) !== -1) recoverWork(job.id, run.runId, null, entry[1], false);
       });
@@ -1150,36 +1157,38 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
   }
   // The fit analysis and its tailored CV are generated together and share one
   // public fit page, so they are one document here with one version history.
-  function applicationMaterialRow(j, active, hasDescription, fitLink) {
+  // Applications use the general CV. A fit page or tailored CV made before stays
+  // readable here; no new ones are generated.
+  function generalCvRow(j) {
+    var generalCv = j.generalCv || {};
+    var url = generalCv.available === true && generalCv.downloadUrl === '/bernardo-raposo-cv.pdf' ? generalCv.downloadUrl : '';
+    return '<section class="material-row" data-document="generalcv"><div class="document-title"><span class="document-icon" data-icon="file"></span><h3>CV</h3></div>' +
+      '<div class="document-summary">' + (url ? 'Your general CV, sent with the cover letter' : 'The general CV is not published yet') + '</div><div class="material-actions">' +
+      (url ? '<a class="read-link" data-act="generalcvdownload" href="' + esc(url) + '" target="_blank" rel="noopener">Download general CV</a>' : '') + '</div></section>';
+  }
+  function earlierDocumentsRow(j, active, fitLink) {
     var cv = j.applicationCv || {};
     var ready = !!(cv.currentVersionId || cv.downloadUrl || cv.fitUrl);
     var savedVersion = cv.latestVersion || null;
     var savedVersionId = cv.latestVersionId || (savedVersion && (savedVersion.id || savedVersion.versionId)) || '';
     var savedOnly = !ready && !!savedVersionId && savedVersion && savedVersion.validationStatus === 'valid';
-    var generalCv = j.generalCv || {};
-    var generalCvUrl = generalCv.available === true && generalCv.downloadUrl === '/bernardo-raposo-cv.pdf' ? generalCv.downloadUrl : '';
+    if (!(ready || savedOnly || j.fitReportId || active)) return '';
     var run = j.applicationRun && j.applicationRun.status ? j.applicationRun : (cv.run || j.cvRun);
     var lastFailed = !active && !!run && ['failed', 'needs_review'].indexOf(run.status) !== -1;
     var hasFit = !!j.fitReportId;
     var note = ready ? (active ? 'Updating · current version stays live' : lastFailed ? 'Last update failed · current version stays live' : cv.stale || (j.jd && j.jd.stale) ? 'Outdated after role changes · current version stays live' : '') :
       savedOnly ? 'Saved · not live' : '';
     if (j.stage === 'applied') note += (note ? ' · ' : '') + (cv.submittedVersionId ? 'Applied · submitted version recorded' : 'Applied · submission version not recorded');
-    var meta = ready || savedOnly ? 'Fit page and tailored CV' + (note ? ' · ' + note : '') + (cv.createdAt ? ' · ' + fmtDate(cv.createdAt) : '') :
+    var meta = ready || savedOnly ? 'Made earlier · fit page and tailored CV' + (note ? ' · ' + note : '') + (cv.createdAt ? ' · ' + fmtDate(cv.createdAt) : '') :
       active ? 'Generating the fit analysis and CV' :
-      hasFit ? 'Fit analysis only · no tailored CV yet' : 'Not generated';
+      'Made earlier · fit page';
     var actions = fitLink ? '<a class="read-link" href="' + esc(fitLink) + '" target="_blank" rel="noopener">Open fit page</a>' : '';
     if (ready) actions += '<button class="read-link" data-act="cvopen">Open CV</button>' + (cv.downloadUrl ? '<button class="read-link" data-act="cvdownload">Download CV</button>' : '');
     else if (savedOnly) actions += '<button class="read-link" data-act="cvopen" data-version="'+esc(savedVersionId)+'">Preview saved CV</button>' + (savedVersion.hasPdf ? '<button class="read-link" data-act="cvdownload" data-version="'+esc(savedVersionId)+'">Download saved CV</button>' : '');
-    else if (generalCvUrl) actions += '<a class="read-link" data-act="generalcvdownload" href="'+esc(generalCvUrl)+'" target="_blank" rel="noopener">Download general CV</a>';
-    var existing = ready || savedOnly || hasFit;
-    actions += '<button class="generation' + (existing ? ' generation-outline' : '') + '" data-act="appgenerate"' + (active || !hasDescription ? ' disabled' : '') + (active ? ' aria-busy="true"' : '') + '>' +
-      (existing ? 'Generate new version' : 'Generate fit page &amp; CV') + '</button>';
-    var alert = lastFailed && !ready ? '<p class="cv-validation" role="status">The last attempt failed. Try again from here.</p>' :
-      !hasDescription ? '<p class="field-help">Add the job description in Role details first.</p>' : '';
     var submitted = cv.submittedVersionId ? '<p class="field-help cv-submitted">Applied version recorded: <span data-submitted-version></span></p>' : '';
     var badge = ready ? 'Live' : savedOnly ? 'Saved · not live' : active ? 'Generating' : hasFit ? 'Fit only' : '';
-    return '<section class="material-row cv-material-row" data-document="cv" data-job-id="'+esc(j.id)+'"><div class="document-title"><span class="document-icon" data-icon="file"></span><h3>Fit page &amp; CV</h3><span class="document-live" data-live="cv">'+esc(badge)+'</span></div>' +
-      '<div class="document-summary" data-summary="cv" data-note="'+esc(note)+'">'+esc(meta)+'</div>'+alert+submitted+'<div class="material-actions">'+actions+'</div>' +
+    return '<section class="material-row cv-material-row" data-document="cv" data-job-id="'+esc(j.id)+'"><div class="document-title"><span class="document-icon" data-icon="file"></span><h3>Earlier fit page &amp; CV</h3><span class="document-live" data-live="cv">'+esc(badge)+'</span></div>' +
+      '<div class="document-summary" data-summary="cv" data-note="'+esc(note)+'">'+esc(meta)+'</div>'+submitted+'<div class="material-actions">'+actions+'</div>' +
       '<div class="document-versions cv-document-versions" data-act="document-versions" data-key="'+esc(j.id+':cv')+'" data-open="'+expandedVersions.has(j.id+':cv')+'" data-cv-history><button class="versions-trigger" data-act="cvversions-toggle">Versions <span data-cv-count></span><span data-icon="chevron"></span></button><div class="versions-content"><div class="verlist" data-cv-list aria-live="polite">Loading versions…</div></div></div></section>';
   }
 
@@ -1193,6 +1202,65 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
       return '<div class="activity-row"><span><strong>' + esc(pair[0]) + '</strong></span><span class="run-state">' +
         esc(stageLabel(pair[1].status)) + (pair[1].startedAt ? ' · ' + esc(fmtDateTime(pair[1].startedAt)) : '') + '</span></div>';
     }).join("") + '</div>';
+  }
+
+  // The original listing and the page you apply on, plus what the last check saw.
+  var CHECKED_STAGES = ['new', 'reviewing'];
+  function roleLink(url, label, attribute) {
+    return '<a class="role-link" ' + attribute + ' href="' + esc(url) + '" target="_blank" rel="noopener">' + label + ' <span data-icon="external"></span></a>';
+  }
+  function linkStatusText(j) {
+    var check = j.linkCheck;
+    if (!check) return CHECKED_STAGES.indexOf(j.stage) !== -1 && !j.archived ? 'Not checked yet' : '';
+    var state = check.status === 'open' ? 'Open' : check.status === 'closed' ? 'Closed' : 'Couldn’t confirm';
+    return state + ' · ' + check.reason + (/[.!?”]$/.test(check.reason) ? ' ' : '. ') + 'Checked ' + relativeTime(check.checkedAt) + '.';
+  }
+  function roleLinksHtml(j) {
+    var listing = safeSourceUrl(j.sourceUrl);
+    var apply = safeSourceUrl(j.applicationUrl);
+    var check = j.linkCheck || {};
+    var onLinkedIn = check.apply === 'linkedin' && j.applicationUrlSource !== 'manual';
+    var checkable = CHECKED_STAGES.indexOf(j.stage) !== -1 && !j.archived;
+    var running = j.linkRun && ['dispatching', 'queued'].indexOf(j.linkRun.status) !== -1;
+    var help = !apply && check.status && check.status !== 'closed' ? 'Application page not found. You can paste it under Role details.' :
+      apply && j.applicationUrlSource === 'matched' ? 'Application page matched by company and job title. Check it before applying.' : '';
+    return '<div class="role-links"><div class="role-link-buttons">' +
+      (listing ? roleLink(listing, 'Original listing', 'data-listing-open') : '<span class="listing-unavailable field-help">No listing URL</span>') +
+      (apply ? roleLink(apply, onLinkedIn ? 'Apply on LinkedIn' : 'Application page', 'data-apply-open') :
+        '<button class="ghost" disabled>Application page</button>') +
+      (checkable ? '<button class="ghost" data-act="linkcheck"' + (running ? ' disabled aria-busy="true"' : '') + '>' + (running ? 'Checking…' : 'Check now') + '</button>' : '') +
+      '</div>' + (linkStatusText(j) ? '<p class="field-help link-status" data-link-status="' + esc(check.status || '') + '">' + esc(linkStatusText(j)) + '</p>' : '') +
+      (help ? '<p class="field-help">' + help + '</p>' : '') + '</div>';
+  }
+  // A sample preview answers in the request; hosted runs report through Trigger.
+  function startLinkCheck(id, button) {
+    var kind = id ? 'link-check' : 'link-check-all';
+    var owner = id || 'batch';
+    if (!beginAction(owner, kind)) return;
+    if (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
+    api('/api/admin/cover', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: kind, id: id || undefined, requestId: newRequestId() }) }).then(function (out) {
+      if (!out.ok) { failAction(owner, kind, null, out.d.error || 'Could not check the links.'); unauthorised(out); return; }
+      if (out.d.sample) { finishSample(owner, kind, linkResultText(out.d.result)); return; }
+      if (!id) activeRuns[kind] = { runId: out.d.runId };
+      watchWork(owner, out.d.runId, button, kind, false);
+    });
+  }
+  function linkResultText(result) {
+    if (result.checked !== undefined) return result.checked + ' checked · ' + (result.expired || 0) + ' closed and archived · ' + (result.inconclusive || 0) + ' couldn’t be confirmed';
+    return result.outcome === 'expired' ? 'Closed: moved to Expired and archived' : result.outcome === 'open' ? 'Still open' :
+      result.outcome === 'skipped' ? 'Not checked: the role changed' : 'Couldn’t confirm; the role stays where it is';
+  }
+  function finishSample(owner, kind, message) {
+    pendingActions.delete(actionKey(owner, kind)); persistActions();
+    taskToast(actionKey(owner, kind), { title: actionTitle(owner, kind), message: message, tone: 'ok', terminal: true });
+    loadJobs(false);
+    if (selectedId) api('/api/admin/jobs?id=' + encodeURIComponent(selectedId), { method: 'GET' }).then(function (detail) {
+      if (!detail.ok) return;
+      var index = jobs.findIndex(function (item) { return item.id === selectedId; });
+      if (index !== -1) jobs[index] = Object.assign({}, jobs[index], detail.d.job);
+      renderJobs();
+    });
   }
 
   function jobHtml(j) {
@@ -1220,10 +1288,10 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
     }
 
     var letterActions = (hasLetter ? '<button class="read-link" data-act="letteropen">Open letter</button>' : '') +
-      '<button class="generation' + (hasLetter ? ' generation-outline' : '') + '" data-act="cover"' + (coverActive || !coverDispatchEnabled || !j.fitReportId ? ' disabled' : '') + '>' +
+      '<button class="generation' + (hasLetter ? ' generation-outline' : '') + '" data-act="cover"' + (coverActive || !coverDispatchEnabled || !hasDescription ? ' disabled' : '') + '>' +
       (hasLetter ? 'Generate new version' : 'Generate letter') + '</button>';
     var briefActions = (j.hasBrief ? '<button class="read-link" data-act="briefopen">Open ' + (j.briefStale ? 'previous ' : '') + 'brief</button>' : '') +
-      '<button class="generation' + (j.hasBrief ? ' generation-outline' : '') + '" data-act="briefrewrite"' + (screenActive || !screenDispatchEnabled || !j.fitReportId ? ' disabled' : '') + '>' +
+      '<button class="generation' + (j.hasBrief ? ' generation-outline' : '') + '" data-act="briefrewrite"' + (screenActive || !screenDispatchEnabled || !hasDescription ? ' disabled' : '') + '>' +
       (j.hasBrief ? 'Generate new version' : 'Generate brief') + '</button>';
     var researchActions = (j.hasResearch ? '<button class="read-link" data-act="researchopen">Open research</button>' : '') +
       '<button class="generation' + (j.hasResearch ? ' generation-outline' : '') + '" data-act="researchrefresh"' + (!screenDispatchEnabled || researchActive ? ' disabled' : '') + '>' +
@@ -1248,10 +1316,11 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
     } else if (workspaceSection === "materials") {
       panel = '<section class="workspace-panel" id="panel-materials" role="tabpanel"><h2>Documents</h2>' +
         '<div class="material-list" data-act="verbox">' +
-          applicationMaterialRow(j, applicationActive, hasDescription, fitLink) +
-          materialRow('Cover letter', 'Private · ' + (hasLetter ? 'Saved ' + (j.coverLetterAt ? ' · ' + esc(fmtDate(j.coverLetterAt)) : '') + (j.coverLetterModel ? ' · ' + esc(modelLabel(j.coverLetterModel) || j.coverLetterModel) : '') : 'Not generated' + (!j.fitReportId ? ' · Generate the fit page first' : '')), letterActions, 'letter', j) +
-          materialRow('Interview brief', 'Private · ' + (j.hasBrief ? (j.briefStale ? 'Outdated · previous brief remains readable' : 'Current') + (j.briefAt ? ' · ' + esc(fmtDate(j.briefAt)) : '') : 'Not generated' + (!j.fitReportId ? ' · Generate the fit page first' : '')), briefActions, 'brief', j) +
+          generalCvRow(j) +
+          materialRow('Cover letter', 'Private · ' + (hasLetter ? 'Saved ' + (j.coverLetterAt ? ' · ' + esc(fmtDate(j.coverLetterAt)) : '') + (j.coverLetterModel ? ' · ' + esc(modelLabel(j.coverLetterModel) || j.coverLetterModel) : '') : 'Not generated' + (!hasDescription ? ' · Add the job description first' : '')), letterActions, 'letter', j) +
+          materialRow('Interview brief', 'Private · ' + (j.hasBrief ? (j.briefStale ? 'Outdated · previous brief remains readable' : 'Current') + (j.briefAt ? ' · ' + esc(fmtDate(j.briefAt)) : '') : 'Not generated' + (!hasDescription ? ' · Add the job description first' : '')), briefActions, 'brief', j) +
           materialRow('Company research', 'Private · ' + (j.hasResearch ? (j.researchStale ? 'Outdated' : 'Current') + ' · ' + Number(j.researchSourceCount || 0) + ' sources' : 'Not generated'), researchActions, 'research', j) +
+          earlierDocumentsRow(j, applicationActive, fitLink) +
         '</div>' + questionsHtml(j) + '</section>';
     } else if (workspaceSection === "context") {
       panel = '<section class="workspace-panel context-grid" id="panel-context" role="tabpanel">' +
@@ -1260,6 +1329,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
         '<div class="field"><label for="location">Location</label><input id="location" type="text" data-field="location" value="' + esc(j.location || '') + '"><div class="field-status" data-save-for="location"></div></div>' +
         '<div class="field"><label for="salary">Salary</label><input id="salary" type="text" data-field="salary" value="' + esc(j.salary || '') + '"><div class="field-status" data-save-for="salary"></div></div>' +
         '<div class="field"><label for="sourceUrl">Posting or source URL</label><input id="sourceUrl" type="url" data-field="sourceUrl" value="' + esc(j.sourceUrl || '') + '"><div class="field-status" data-save-for="sourceUrl"></div></div>' +
+        '<div class="field"><label for="applicationUrl">Application page URL</label><p class="field-help">Filled in by the link check. A link you paste here is kept.</p><input id="applicationUrl" type="url" data-field="applicationUrl" value="' + esc(j.applicationUrl || '') + '"><div class="field-status" data-save-for="applicationUrl"></div></div>' +
         '<div class="field"><label for="jobDescription">Job description</label><p class="field-help">Changes make the current fit analysis and interview brief outdated.</p><textarea id="jobDescription" class="tall" data-field="jobDescription">' + esc(j.jobDescription || '') + '</textarea><div class="field-status" data-save-for="jobDescription"></div></div>' +
         '<div class="field"><label for="notes">Private notes</label><p class="field-help">Hidden from public pages. These notes may be used as context when preparing interview materials.</p><textarea id="notes" data-field="notes">' + esc(j.notes || '') + '</textarea><div class="field-status" data-save-for="notes"></div></div>' +
         '<div class="field"><label for="instructions">AI instructions</label><p class="field-help">Tell generation what to emphasise or avoid. Saving does not run AI.</p><textarea id="instructions" data-field="instructions">' + esc(j.instructions || '') + '</textarea><div class="field-status" data-save-for="instructions"></div></div>' +
@@ -1276,7 +1346,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
       '<header class="role-header"><div class="role-identity"><div class="role-kicker">' + esc(j.company || 'No company') + '</div><h1>' + esc(j.role || 'Untitled role') +
       '</h1><div class="role-sub">' + headerMeta + (j.closed ? ' · Posting closed' : '') + '</div><div class="role-added">'+timeHtml(j.createdAt,'Added ')+'</div>' +
       '<div class="role-stage"><span class="pipeline-stage stage-'+esc(j.stage)+'">'+esc(stageLabel(j.stage))+'</span><div class="stage-control"><button class="ghost status-edit" aria-label="Change status" title="Change status"><span data-icon="settings"></span></button><div class="stage-popover"><label for="job-stage">Change status</label><select id="job-stage" data-act="stage" aria-label="Stage for ' + esc(j.role || 'role') + '">' + stageOptions(j) + '</select></div></div></div></div>' +
-      '<div class="score-actions"><span class="score-tile" aria-label="'+(j.score!=null?esc(j.score)+' out of 100 fit score'+(j.jevStale?', from an outdated assessment':''):'Not scored')+'">'+(j.score!=null?esc(j.score):'—')+'</span>'+assessmentStatusHtml(j)+'</div>'+ (safeSourceUrl(j.sourceUrl)?'<a class="listing-link" href="'+esc(safeSourceUrl(j.sourceUrl))+'" target="_blank" rel="noopener">View original listing <span data-icon="external"></span></a>':'<span class="listing-unavailable field-help">No listing URL</span>')+'</header>' +
+      '<div class="score-actions"><span class="score-tile" aria-label="'+(j.score!=null?esc(j.score)+' out of 100 fit score'+(j.jevStale?', from an outdated assessment':''):'Not scored')+'">'+(j.score!=null?esc(j.score):'—')+'</span>'+assessmentStatusHtml(j)+'</div>' + roleLinksHtml(j) + '</header>' +
       '<nav class="workspace-tabs" role="tablist" aria-label="Role sections">' +
       [["overview","Overview"],["materials","Documents"],["context","Role details"],["activity","Activity"]].map(function (item) {
         return '<button class="workspace-tab" role="tab" data-section="' + item[0] + '" aria-selected="' + (workspaceSection === item[0]) + '">' + item[1] + '</button>';
@@ -1597,7 +1667,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
         jobIds: options.jobIds,
         questionId: options.questionId, forceResearch: options.forceResearch === true,
         versionInstructions: supportsVersionInstructions ? versionInstructions : undefined,
-        model: modelEl ? modelEl.value : model, economy: economyEl ? economyEl.checked : economyAnswers };
+        model: modelEl ? modelEl.value : options.kind === 'cover' ? coverModel : model, economy: economyEl ? economyEl.checked : economyAnswers };
     }
     function paintReview(review) {
       var active = document.activeElement;
@@ -1605,7 +1675,8 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
       var caret = restoreInstructions ? [active.selectionStart, active.selectionEnd] : null;
       currentReview = review;
       var routed = ['jev-score', 'jev-score-all', 'cv', 'application'].indexOf(options.kind) !== -1 || review.routing && review.routing.source === 'jev';
-      if (!routed) { model = review.model; localStorage.setItem(MODEL_KEY, model); }
+      if (options.kind === 'cover') { coverModel = review.model; localStorage.setItem(COVER_MODEL_KEY, coverModel); }
+      else if (!routed) { model = review.model; localStorage.setItem(MODEL_KEY, model); }
       var models = MODELS.map(function (item) { return '<option value="' + esc(item.id) + '"' + (item.id === review.model ? ' selected' : '') + '>' + esc(item.label) + '</option>'; }).join('');
       var jobsHtml = review.jobs && review.jobs.length ? '<div class="review-jobs">' + review.jobs.map(function (item) {
         return '<div><strong>' + esc(item.company || 'No company') + '</strong> · ' + esc(item.role || 'Untitled role') + '</div>'; }).join('') + '</div>' : '';
@@ -1625,7 +1696,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
       }
       submit.disabled = false; setButtonLabel(submit, review.submitLabel);
       var modelEl = dialog.querySelector('[data-review-model]');
-      if (modelEl) modelEl.addEventListener('change', function () { model = modelEl.value; requestId = newRequestId(); loadReview(); });
+      if (modelEl) modelEl.addEventListener('change', function () { if (options.kind === 'cover') coverModel = modelEl.value; else model = modelEl.value; requestId = newRequestId(); loadReview(); });
       var economyEl = dialog.querySelector('[data-review-economy]');
       if (economyEl) economyEl.addEventListener('change', function () { economyAnswers = economyEl.checked; localStorage.setItem('fit.economyAnswers', String(economyAnswers)); loadReview(); });
     }
@@ -1663,6 +1734,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
           showAdminError(bodyEl, out.d.error || 'Could not start generation.'); return;
         }
         close();
+        if (out.d.sample) { finishSample(options.id, currentReview.effectiveKind, out.d.result.words ? out.d.result.words + ' words' : 'Done'); return; }
         if (currentReview.effectiveKind === 'cover') watchCover(options.id, out.d.runId, options.status, false);
         else {
           var watched = watchWork(options.id || 'batch', out.d.runId, options.status || options.trigger, currentReview.effectiveKind, false, options.questionId);
@@ -1847,7 +1919,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
   }
 
   function pipelineItemHtml(j, opts) {
-    return '<button class="pipeline-item'+(selectedId===j.id?' selected':'')+'" data-select-job="'+esc(j.id)+'" aria-pressed="'+(selectedId===j.id)+'"><span class="pipeline-card-top"><span class="pipeline-copy"><span class="pipeline-company">'+esc(j.company||'No company')+'</span><span class="pipeline-role">'+esc(j.role||'Untitled role')+'</span></span><span class="score-tile" aria-label="'+(j.score!=null?esc(j.score)+' out of 100 fit score'+(j.jevStale?', from an outdated assessment':''):'Not scored')+'">'+(j.score!=null?esc(j.score):'—')+'</span></span>'+assessmentStatusHtml(j)+'<span class="pipeline-location">'+esc([j.location,j.locationMode].filter(Boolean).join(' · '))+'</span><span class="pipeline-meta"><span class="pipeline-stage stage-'+esc(j.stage)+'">'+esc(opts && opts.stageText || stageLabel(j.stage))+'</span>'+'<span class="pipeline-added">'+timeHtml(j.createdAt,'Added ')+'</span></span><span class="pipeline-docs">'+[['Analysis',j.fitReportId],['Letter',j.hasCoverLetter],['Brief',j.hasBrief]].map(function(d){return '<span class="'+(d[1]?'available':'missing')+'">'+(d[1]?'✓ ':'— ')+d[0]+'</span>';}).join('')+(j.replyOwed?'<span>Reply owed</span>':'')+'</span></button>';
+    return '<button class="pipeline-item'+(selectedId===j.id?' selected':'')+'" data-select-job="'+esc(j.id)+'" aria-pressed="'+(selectedId===j.id)+'"><span class="pipeline-card-top"><span class="pipeline-copy"><span class="pipeline-company">'+esc(j.company||'No company')+'</span><span class="pipeline-role">'+esc(j.role||'Untitled role')+'</span></span><span class="score-tile" aria-label="'+(j.score!=null?esc(j.score)+' out of 100 fit score'+(j.jevStale?', from an outdated assessment':''):'Not scored')+'">'+(j.score!=null?esc(j.score):'—')+'</span></span>'+assessmentStatusHtml(j)+'<span class="pipeline-location">'+esc([j.location,j.locationMode].filter(Boolean).join(' · '))+'</span><span class="pipeline-meta"><span class="pipeline-stage stage-'+esc(j.stage)+'">'+esc(opts && opts.stageText || stageLabel(j.stage))+'</span>'+'<span class="pipeline-added">'+timeHtml(j.createdAt,'Added ')+'</span></span><span class="pipeline-docs">'+(j.fitReportId?[['Analysis',true]]:[]).concat([['Letter',j.hasCoverLetter],['Brief',j.hasBrief]]).map(function(d){return '<span class="'+(d[1]?'available':'missing')+'">'+(d[1]?'✓ ':'— ')+d[0]+'</span>';}).join('')+(j.replyOwed?'<span>Reply owed</span>':'')+'</span></button>';
   }
 
   function loadSelectedDetail(id) {
@@ -1963,6 +2035,9 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
       (unlinked ? '<button class="adoptbanner" id="adopt">' + unlinked + ' saved analys' + (unlinked === 1 ? 'is is' : 'es are') + ' not in the pipeline yet · add to pipeline</button>' : '') +
       ((!showArchived && jevEnabled && assessmentIds.length && !searchLoading || activeRuns['jev-score-all']) ? '<div class="bulkbar"><button class="generation" id="assesslisted"' + (activeRuns['jev-score-all'] ? ' disabled' : '') + '>' +
         (activeRuns['jev-score-all'] ? 'Assessing…' : 'Assess listed roles (' + assessmentIds.length + ')') + '</button></div>' : '') +
+      (!showArchived && (linkCheckIds.length || activeRuns['link-check-all']) ? '<div class="bulkbar"><button class="ghost" id="checklinks"' + (activeRuns['link-check-all'] ? ' disabled' : '') + '>' +
+        (activeRuns['link-check-all'] ? 'Checking links…' : 'Check job links (' + linkCheckIds.length + ')') + '</button></div>' : '') +
+      (sampleData ? '<div class="notice sample-notice">Preview on sample data. Your real roles are not connected. <button class="read-link" id="resetsample">Reset sample data</button></div>' : '') +
       (board && collectionJobs.length ? boardHtml(shown, q) : '<div class="pipeline-list" aria-live="polite">' + listHtml + '</div>') + '</aside>' + (board ? '' : '<main class="workspace">' + workspaceHtml + '</main>') + '</div>');
 
     renderedRole = selectedId; renderedSection = workspaceSection;
@@ -2017,9 +2092,18 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
       });
     }
 
-    ["jev-score-all", "adopt"].forEach(function (kind) {
+    var checkLinksBtn = workspaceOnly ? null : document.getElementById("checklinks");
+    if (checkLinksBtn) checkLinksBtn.addEventListener("click", function () { startLinkCheck("", checkLinksBtn); });
+    var resetSample = workspaceOnly ? null : document.getElementById("resetsample");
+    if (resetSample) resetSample.addEventListener("click", function () {
+      api("/api/admin/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reset-sample" }) }).then(function (out) {
+        if (out.ok) location.href = "/admin?collection=jobs";
+      });
+    });
+
+    ["jev-score-all", "adopt", "link-check-all"].forEach(function (kind) {
       var active = activeRuns[kind];
-      var target = kind === "jev-score-all" ? assessListedBtn : adoptBtn;
+      var target = kind === "jev-score-all" ? assessListedBtn : kind === "adopt" ? adoptBtn : checkLinksBtn;
       if (!active || !active.runId || !target || attachedCoverWatches[active.runId]) return;
       attachedCoverWatches[active.runId] = true;
       target.disabled = true;
@@ -2091,7 +2175,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
     var allStages = workspaceOnly ? null : document.querySelector('[data-all-stages]');
     if (allStages) allStages.addEventListener('click', function () { stageFilter = null; writeNavigation('push'); renderJobs(); });
 
-    var listing = document.querySelector('.listing-link');
+    var listing = document.querySelector('[data-listing-open]') || document.querySelector('.listing-link');
     if (listing) listing.addEventListener('click', function() { recordJobAction(selectedId,'listing_opened'); });
     var activityTarget = document.querySelector('[data-job-activity]');
     if (activityTarget) loadJobActivity(activityTarget, selectedId);
@@ -2560,6 +2644,8 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
         });
       });
 
+      var linkCheck = rowEl.querySelector('[data-act="linkcheck"]');
+      if (linkCheck) linkCheck.addEventListener('click', function () { startLinkCheck(id, linkCheck); });
       var scoreFit = rowEl.querySelector('[data-act="jevscore"]');
       if (scoreFit) scoreFit.addEventListener('click', function () {
         openGenerationReview({ id: id, kind: 'jev-score', trigger: scoreFit, status: status });
@@ -3128,6 +3214,8 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
       if (typeof out.d.activeCount === 'number') activeCount = out.d.activeCount;
       if (typeof out.d.filteredCount === 'number') filteredCount = out.d.filteredCount;
       activeRuns = out.d.activeRuns || {};
+      linkCheckIds = out.d.linkCheckIds || [];
+      sampleData = !!out.d.sample;
       if (stageFilter && stages.indexOf(stageFilter) === -1) stageFilter = null;
       renderJobs();
       if (pendingLinkAdd && !showArchived) { var link = pendingLinkAdd; pendingLinkAdd = ''; addLinkedInLink(link); }
@@ -3222,9 +3310,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
     var label = item.company || 'this role';
     var moves = item.stage !== item.proposedStage, to = stageLabel(item.proposedStage);
     var confirmation = null;
-    if (moves && item.proposedStage === 'reviewing') confirmation = { title: 'Move ' + label + ' to Reviewing?', confirmLabel: 'Move to Reviewing',
-      description: 'Moving a role to Reviewing starts its fit page and tailored CV.' + (item.interview ? ' The interview is added to its timeline.' : '') };
-    else if (moves && ARCHIVE_ON_STAGE.indexOf(item.proposedStage) !== -1) confirmation = { title: 'Move ' + label + ' to ' + to + '?', confirmLabel: 'Move to ' + to,
+    if (moves && ARCHIVE_ON_STAGE.indexOf(item.proposedStage) !== -1) confirmation = { title: 'Move ' + label + ' to ' + to + '?', confirmLabel: 'Move to ' + to,
       description: 'This takes the role out of the pipeline and into the Archive.' + (item.interview ? ' The interview is added to its timeline.' : '') };
     var key = 'px:' + id;
     if (busyActions[key]) return;

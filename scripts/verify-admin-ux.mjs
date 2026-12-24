@@ -216,11 +216,9 @@ try {
       }
     }
     if (process.env.ADMIN_UX_CV_GENERAL_FALLBACK && !process.env.ADMIN_UX_BASELINE) {
-      assert.equal((await page.locator('[data-document="cv"] [data-summary="cv"]').textContent()).trim(), 'Fit analysis only · no tailored CV yet');
-      assert.equal(await page.locator('[data-document="cv"] [data-act="generalcvdownload"]').getAttribute('href'), '/bernardo-raposo-cv.pdf');
-      assert.equal(await page.locator('[data-document="cv"] [data-act="appgenerate"]').textContent(), 'Generate new version');
+      assert.equal(await page.locator('[data-document="generalcv"] [data-act="generalcvdownload"]').getAttribute('href'), '/bernardo-raposo-cv.pdf');
+      assert.equal(await page.locator('[data-act="appgenerate"]').count(), 0);
       assert.equal(await page.locator('[data-document="cv"] [data-act="cvopen"]').count(), 0);
-      assert.equal(await page.locator('[data-document="cv"] [data-act="cvdownload"]').count(), 0);
     }
     await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' });
     await page.evaluate(() => document.fonts.ready);
@@ -263,8 +261,10 @@ try {
   if (process.env.ADMIN_UX_SCREENSHOTS) await page.screenshot({ path: `${process.env.ADMIN_UX_SCREENSHOTS}/pipeline-expanded.png` });
   check('approved tab names', (await page.locator('[role="tab"]').allTextContents()).join('|') === 'Overview|Documents|Role details|Activity');
   check('job card score has no repeated label', await page.locator('.pipeline-item .score-tile').first().textContent() === '80');
-  check('listing uses an unboxed link variant', await page.locator('.listing-link').getAttribute('data-variant') === 'link');
-  check('listing uses actual saved source', await page.locator('.listing-link').getAttribute('href') === 'https://example.com/jobs/0');
+  check('listing and application page are outline buttons', await page.locator('[data-listing-open]').getAttribute('data-variant') === 'outline' &&
+    (await page.locator('.role-link-buttons').textContent()).includes('Application page'));
+  check('listing uses actual saved source', await page.locator('[data-listing-open]').getAttribute('href') === 'https://example.com/jobs/0');
+  check('role link controls are 44px high', await page.locator('.role-link-buttons > *').evaluateAll(nodes => nodes.every(n => Math.round(n.getBoundingClientRect().height) === 44)));
   check('document cards isolated from Overview', await page.locator('.material-row').count() === 0);
   await page.locator('.status-edit').click();
   check('status editor uses shadcn Popover', await page.locator('[data-slot="popover-content"]').isVisible());
@@ -366,9 +366,10 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-save-for="notes"]').textContent === 'Saved');
   await page.locator('[data-section="materials"]').click();
   await page.locator('[data-document="letter"] .version-summary').waitFor();
-  check('document cards use shadcn Card', await page.locator('.material-row[data-slot="card"]').count() === 4);
-  check('fit analysis and CV share one document card', await page.locator('[data-document="fit"]').count() === 0 &&
-    (await page.locator('[data-document="cv"] h3').textContent()) === 'Fit page & CV');
+  check('document cards use shadcn Card', await page.locator('.material-row[data-slot="card"]').count() === 5);
+  check('the general CV leads and an earlier fit page and CV stay together', await page.locator('[data-document="fit"]').count() === 0 &&
+    (await page.locator('.material-row h3').first().textContent()) === 'CV' &&
+    (await page.locator('[data-document="cv"] h3').textContent()) === 'Earlier fit page & CV');
   check('published CV remains live and directly openable', /live/i.test(await page.locator('[data-document="cv"] [data-summary="cv"]').textContent()) &&
     await page.locator('[data-document="cv"] [data-act="cvopen"]').isVisible());
   await page.locator('[data-select-job="job4"]').click();
@@ -387,27 +388,25 @@ try {
     await page.locator('[data-document="cv"] [data-act="cvopen"]').isVisible());
   await page.locator('[data-select-job="job5"]').click();
   await page.locator('[data-section="materials"]').click();
-  check('general CV is clearly separate from job-specific generation', (await page.locator('[data-document="cv"] [data-summary="cv"]').textContent()).includes('no tailored CV yet') &&
-    await page.locator('[data-document="cv"] [data-act="generalcvdownload"]').getAttribute('href') === '/bernardo-raposo-cv.pdf' &&
-    await page.locator('[data-document="cv"] [data-act="appgenerate"]').textContent() === 'Generate new version');
+  check('the general CV downloads from its own card', await page.locator('[data-document="generalcv"] [data-act="generalcvdownload"]').getAttribute('href') === '/bernardo-raposo-cv.pdf' &&
+    await page.locator('[data-act="appgenerate"]').count() === 0);
   await page.locator('[data-select-job="job6"]').click();
   await page.locator('[data-section="materials"]').click();
-  check('general CV fallback stays hidden when a tailored CV is live', await page.locator('[data-document="cv"] [data-act="cvopen"]').isVisible() &&
-    await page.locator('[data-document="cv"] [data-act="generalcvdownload"]').count() === 0);
+  check('an earlier tailored CV stays readable beside the general CV', await page.locator('[data-document="cv"] [data-act="cvopen"]').isVisible() &&
+    await page.locator('[data-document="generalcv"] [data-act="generalcvdownload"]').isVisible());
   await page.locator('[data-select-job="job7"]').click();
   await page.locator('[data-section="materials"]').click();
-  check('general CV fallback stays hidden for a valid saved tailored CV', await page.locator('[data-document="cv"] [data-act="cvopen"]').getAttribute('data-version') === 'cv-v2' &&
-    await page.locator('[data-document="cv"] [data-act="generalcvdownload"]').count() === 0);
+  check('an earlier saved CV stays previewable', await page.locator('[data-document="cv"] [data-act="cvopen"]').getAttribute('data-version') === 'cv-v2');
   await page.locator('[data-select-job="job8"]').click();
   await page.locator('[data-section="materials"]').click();
-  check('general CV fallback is omitted when the general file is unavailable', await page.locator('[data-document="cv"] [data-act="appgenerate"]').isVisible() &&
-    await page.locator('[data-document="cv"] [data-act="generalcvdownload"]').count() === 0);
+  check('general CV download is omitted when the file is unavailable', await page.locator('[data-document="generalcv"]').isVisible() &&
+    await page.locator('[data-act="generalcvdownload"]').count() === 0);
   await page.locator('[data-select-job="job0"]').click();
   await page.locator('[data-section="materials"]').click();
   await page.locator('[data-document="letter"] .version-summary').waitFor();
   check('fit page prefers the application-specific public link', await page.locator('[data-document="cv"] a.read-link').first().getAttribute('href') === '/fit/personalised-job0');
-  check('fit page and CV have open, download and one generate action', await page.locator('[data-document="cv"] [data-act="cvopen"]').isVisible() &&
-    await page.locator('[data-document="cv"] [data-act="cvdownload"]').isVisible() && await page.locator('[data-document="cv"] [data-act="appgenerate"]').count() === 1);
+  check('an earlier fit page and CV open and download but cannot be regenerated', await page.locator('[data-document="cv"] [data-act="cvopen"]').isVisible() &&
+    await page.locator('[data-document="cv"] [data-act="cvdownload"]').isVisible() && await page.locator('[data-act="appgenerate"]').count() === 0);
   check('CV and letter are separate with no combined action', await page.locator('[data-act="lettercv"]').count() === 0 && await page.locator('[data-document="letter"] [data-act="letteropen"]').isVisible());
   check('live version model and created time shown', (await page.locator('[data-document="letter"] .document-summary').textContent()).includes('Sol'));
   check('saved-document regeneration uses the outline button', await page.locator('[data-document="letter"] [data-act="cover"]').getAttribute('data-variant') === 'outline');
@@ -452,9 +451,11 @@ try {
   check('review uses the shadcn Dialog', await page.locator('[role="dialog"]').getAttribute('data-slot') === 'dialog-content');
   check('dialog removes verbose copy below model', await page.locator('[data-review-body]').textContent().then(t => !t.includes('Output and versions') && !t.includes('Cost estimate unavailable')));
   check('review explains the result in a natural paragraph', await page.locator('.review-description').textContent() === 'We’ll write a cover letter tailored to this role and your experience.' && await page.locator('[data-review-body] ol').count() === 0 && !(await page.locator('[data-review-body]').textContent()).includes('Work to run'));
+  check('a cover letter defaults to Claude Sonnet', await page.locator('[data-review-model]').inputValue() === 'claude-sonnet-5-5' &&
+    await page.locator('[data-review-model] option').count() === 4);
   await page.locator('[data-version-instructions]').fill('Highlight mentoring and platform ownership');
   await page.locator('[data-review-submit]:enabled').waitFor();
-  await page.locator('[data-review-model]').selectOption('claude-sonnet-5-5');
+  await page.locator('[data-review-model]').selectOption('claude-opus-5-5');
   await page.locator('[data-review-submit]:enabled').waitFor();
   check('version instructions survive model changes', await page.locator('[data-version-instructions]').inputValue() === 'Highlight mentoring and platform ownership');
   await audit('Generation review');
@@ -509,6 +510,7 @@ try {
   await page.locator('[data-act="qdraft"]').click();
   await page.locator('[data-review-submit]:enabled').waitFor();
   check('economy preference uses shadcn Checkbox', await page.locator('[data-review-economy]').getAttribute('data-slot') === 'checkbox');
+  check('other work keeps its own default model', await page.locator('[data-review-model]').inputValue() === 'gpt-6.1-sol');
   await page.locator('[data-review-economy]').click();
   await page.waitForFunction(() => localStorage.getItem('fit.economyAnswers') === 'false');
   await page.locator('[data-review-submit]:enabled').waitFor();
@@ -516,12 +518,12 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('[data-select-job="job1"]').click();
   await page.locator('[data-section="materials"]').click();
-  check('a new role offers one combined generation', await page.locator('[data-document="cv"] [data-act="appgenerate"]').textContent() === 'Generate fit page & CV');
-  await page.locator('[data-act="appgenerate"]').click();
+  check('a new role offers a cover letter and no personalised page or CV', await page.locator('[data-act="cover"]').textContent().then(t => t.trim() === 'Generate letter') &&
+    await page.locator('[data-document="cv"], [data-act="appgenerate"]').count() === 0);
+  await page.locator('[data-act="cover"]').click();
   await page.locator('[data-review-submit]:enabled').waitFor();
-  check('application review has one instructions field for both documents', await page.locator('[data-version-instructions]').count() === 1 &&
-    /fit analysis and the CV/.test(await page.locator('[data-version-instructions]').getAttribute('placeholder')) &&
-    await page.locator('[data-review-model]').count() === 0);
+  check('letter review has one instructions field', await page.locator('[data-version-instructions]').count() === 1);
+  check('the letter model choice is remembered', await page.locator('[data-review-model]').inputValue() === 'claude-opus-5-5');
   await page.locator('[data-review-submit]:enabled').click();
   await page.getByRole('alert').filter({ hasText: 'Synthetic dispatch failure' }).waitFor();
   check('explicit submission dispatches once', dispatches === 1);
@@ -590,7 +592,7 @@ try {
   await page.goto(origin + '/admin.html?job=job1');
   await page.locator('[data-section="materials"]').waitFor();
   await page.locator('[data-section="materials"]').click();
-  await page.locator('[data-act="appgenerate"]').click();
+  await page.locator('[data-act="briefrewrite"]').click();
   await page.locator('[data-review-submit]:enabled').waitFor();
   check('automatic writing routing stays behind the scenes', !(await page.locator('[role="dialog"]').textContent()).includes('Jev'));
   check('Jev selected writer is fixed in review', await page.locator('[data-review-model]').count() === 0);
@@ -640,7 +642,8 @@ try {
   {
     // Desktop Pipeline board: columns replace the stage dropdown; mobile keeps the list.
     const { BOARD_COLUMNS, groupByColumn } = await import('../public/pipeline-board.js');
-    jobs[2].stage = jobs[3].stage = jobs[4].stage = jobs[5].stage = 'reviewing'; // 2 and 3 have a fit page and live CV
+    jobs[2].stage = jobs[3].stage = jobs[4].stage = jobs[5].stage = 'reviewing'; // 2 and 3 have a cover letter
+    jobs[4].hasCoverLetter = jobs[5].hasCoverLetter = false;
     jobs[6].cvRun = { runId: 'cv-run-6', status: 'running' };
     const expected = groupByColumn(jobs.filter(job => !['expired'].includes(job.stage)));
     const boardPage = await context.newPage();
@@ -671,7 +674,7 @@ try {
       check('board column ' + column.label + ' holds ' + expected[column.id].length + ' roles', await boardPage.locator('[data-board-column="' + column.id + '"]').evaluate(el =>
         el.querySelector('.board-count').textContent + '|' + [...el.querySelectorAll('[data-select-job]')].map(b => b.getAttribute('data-select-job')).sort().join()) === expected[column.id].length + '|' + ids);
     }
-    check('ready to apply is derived from fit page and live CV', ['job2', 'job3'].every(id => expected.ready.some(job => job.id === id)) && ['job4', 'job5'].every(id => expected.reviewing.some(job => job.id === id)) &&
+    check('ready to apply is derived from the cover letter', ['job2', 'job3'].every(id => expected.ready.some(job => job.id === id)) && ['job4', 'job5'].every(id => expected.reviewing.some(job => job.id === id)) &&
       !expected.ready.some(job => ['job4', 'job5'].includes(job.id)));
     check('column header names what is running', await boardPage.locator('[data-board-column="interviewing"] .board-activity').textContent() === '1 CV generating' &&
       await boardPage.locator('[data-board-column="offer"] .board-activity').count() === 0);
@@ -757,11 +760,6 @@ try {
     check('apply shows a status toast', await np.getByText('Contoso Cloud moved to Interviewing.').count() >= 1);
     await np.goto(origin + '/admin.html?job=ap2&section=overview');
     await np.locator('[data-proposal-id="pr2"]').waitFor();
-    await np.locator('[data-px-id="pr2"][data-px-act="apply"]').click();
-    await np.getByRole('alertdialog').waitFor();
-    check('a move to Reviewing confirms and names CV generation', (await np.getByRole('alertdialog').textContent()).includes('starts its fit page and tailored CV'));
-    await np.getByRole('button', { name: 'Cancel' }).click();
-    check('cancelling the confirmation sends nothing', calls.filter(c => c.action === 'apply-proposal').length === 1);
     await np.locator('[data-px-id="pr2"][data-px-act="dismiss"]').click();
     await np.locator('[data-proposal-id="pr2"]').waitFor({ state: 'detached' });
     check('Dismiss sends dismiss-proposal and the update leaves', JSON.stringify(last()) === JSON.stringify({ action: 'dismiss-proposal', id: 'pr2' }));
@@ -873,12 +871,6 @@ try {
     const decisions = () => fx.calls.filter(c => ['apply-proposal', 'dismiss-proposal'].includes(c.action));
     const dashboardUrl = dp.url();
     check('dashboard email decisions have 44px touch targets', (await accept(contoso).boundingBox()).height === 44 && (await dismiss(contoso).boundingBox()).height === 44);
-    await accept(adventure).click();
-    const confirmation = dp.getByRole('alertdialog');
-    await confirmation.waitFor();
-    check('dashboard Reviewing confirmation explains generation', (await confirmation.textContent()).includes('starts its fit page and tailored CV'));
-    await confirmation.getByRole('button', { name: 'Cancel' }).click();
-    assert.deepEqual(decisions(), []);
     await dp.route('**/api/admin/jobs', route => route.fulfill({ status: 503, json: { error: 'Temporary fixture failure' } }), { times: 1 });
     await dismiss(contoso).click();
     await dp.getByText('Could not dismiss the proposal', { exact: true }).first().waitFor();

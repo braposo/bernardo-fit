@@ -4,7 +4,7 @@ let pass = 0, fail = 0;
 const check = (n, c, e) => { if (c) { pass++; console.log("  ok   " + n); } else { fail++; console.log("  FAIL " + n + (e !== undefined ? " -> " + JSON.stringify(e) : "")); } };
 
 const cv = { currentVersionId: "cv-v1" };
-const ready = (extra = {}) => ({ id: "r", stage: "reviewing", fitReportId: "fit1", applicationCv: cv, questionCount: 0, answeredCount: 0, ...extra });
+const ready = (extra = {}) => ({ id: "r", stage: "reviewing", hasCoverLetter: true, questionCount: 0, answeredCount: 0, ...extra });
 const running = status => ({ runId: "run_1", status });
 
 console.log("\n--- board columns ---");
@@ -12,11 +12,9 @@ check("six active columns in order", BOARD_COLUMNS.map(c => c.id).join() === "ne
 check("column labels are readable", BOARD_COLUMNS.find(c => c.id === "ready").label === "Ready to apply");
 
 console.log("\n--- ready to apply is derived ---");
-check("reviewing with fit page and CV is ready", isReadyToApply(ready()));
-check("fit page only stays in reviewing", !isReadyToApply(ready({ applicationCv: { status: "missing" } })));
-check("CV only stays in reviewing", !isReadyToApply(ready({ fitReportId: "" })));
-check("a saved but unpublished CV is not ready", !isReadyToApply(ready({ applicationCv: { latestVersionId: "cv-v2", currentVersionId: "" } })));
-check("a CV fit link counts as a tailored CV", isReadyToApply(ready({ applicationCv: { fitUrl: "/fit/personalised-x" } })));
+check("reviewing with a cover letter is ready", isReadyToApply(ready()));
+check("no cover letter stays in reviewing", !isReadyToApply(ready({ hasCoverLetter: false })));
+check("an earlier fit page and CV alone are not enough", !isReadyToApply(ready({ hasCoverLetter: false, fitReportId: "fit1", applicationCv: cv })));
 check("unanswered application questions block ready", !isReadyToApply(ready({ questionCount: 3, answeredCount: 2 })));
 check("answered application questions allow ready", isReadyToApply(ready({ questionCount: 3, answeredCount: 3 })));
 check("question arrays work when counts are absent", !isReadyToApply(ready({ questionCount: undefined, answeredCount: undefined, questions: [{ q: "Why?", a: "" }] })));
@@ -27,7 +25,7 @@ check("missing job is not ready", !isReadyToApply(null) && !isReadyToApply(undef
 
 console.log("\n--- column placement ---");
 check("ready job lands in Ready to apply", boardColumnId(ready()) === "ready");
-check("incomplete reviewing job stays in Reviewing", boardColumnId(ready({ fitReportId: "" })) === "reviewing");
+check("incomplete reviewing job stays in Reviewing", boardColumnId(ready({ hasCoverLetter: false })) === "reviewing");
 check("active stages map to their own column", ["new", "applied", "interviewing", "offer"].every(stage => boardColumnId({ stage }) === stage));
 check("archived stages are not on the board", ["rejected", "not_interested", "expired"].every(stage => boardColumnId({ stage }) === null));
 check("a stage called ready is not a stored stage", boardColumnId({ stage: "ready" }) === null);

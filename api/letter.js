@@ -1,4 +1,6 @@
 import { verifyViewToken } from "../lib/admin.js";
+import { sampleMode } from "../lib/sample-mode.js";
+import { ensureSampleData } from "../lib/sample-data.js";
 import { getJob } from "../lib/store.js";
 import { getActiveCoverArtifact } from "../lib/cover-artifacts.js";
 import { getActiveBrief, getActiveResearch } from "../lib/screen-artifacts.js";
@@ -29,6 +31,7 @@ export default async function handler(req, res) {
   }
 
   try {
+    if (sampleMode) await ensureSampleData();
     const job = await getJob(j);
     const kind = String(req.query?.kind || "cover");
     if (kind === "brief" || kind === "research") {

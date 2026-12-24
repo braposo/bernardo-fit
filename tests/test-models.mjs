@@ -166,7 +166,9 @@ check("picker present in the generation review", html.includes('data-review-mode
 check("persisted", html.includes('localStorage.setItem(MODEL_KEY, model)'));
 check("page defaults to sol", html.includes('localStorage.getItem(MODEL_KEY) || "gpt-6.1-sol"'));
 check("guards a bad stored value", html.includes('if (!MODELS.some('));
-check("review sends the selected model", html.includes('model: modelEl ? modelEl.value : model'));
+check("review sends the selected model", html.includes("model: modelEl ? modelEl.value : options.kind === 'cover' ? coverModel : model"));
+check("cover letters default to Claude Sonnet", html.includes('COVER_DEFAULT = "claude-sonnet-5-5"') && M.COVER_MODEL === SONNET &&
+  M.resolveCoverModel("") === SONNET && M.resolveCoverModel("gpt-6.1-sol") === "gpt-6.1-sol");
 check("fit page, CV and letter use shared review", html.includes("kind: 'application'") && html.includes("kind: 'cover'"));
 check("answers use shared review", html.includes("kind: 'answer', questionId: qid"));
 check("letter token minting carries no model", html.includes('action: "letter-token", id: id'));

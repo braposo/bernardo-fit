@@ -41,9 +41,7 @@ try {
       if (req.method() === 'PATCH') {
         if (body.stage === 'reviewing') {
           job.stage = 'reviewing';
-          job.analysisRun = {runId:'reviewing-analysis', status:'queued'};
-          runKinds.set('reviewing-analysis', 'analyse');
-          return reply({job, generationErrors:['Cover letter dispatch unavailable.']});
+          return reply({job, generationErrors:['The stage was saved, but the reason could not be recorded.']});
         }
         return reply({job});
       }
@@ -163,7 +161,7 @@ try {
   assert.equal(await page.locator('[data-task-id="run:run2"]').getAttribute('data-dismiss-at'), null, 'failed notification has no dismissal deadline');
   await page.waitForFunction(() => !document.querySelector('[data-act=cover]').disabled);
   await page.setViewportSize({ width: 1280, height: 900 });
-  for (const [section, selector] of [['materials','[data-act=appgenerate]'],['materials','[data-act=researchrefresh]'],['materials','[data-act=briefrewrite]'],['materials','[data-act=qdraft]'],['overview','[data-act=jevscore]'],['overview','#assesslisted']]) {
+  for (const [section, selector] of [['materials','[data-act=researchrefresh]'],['materials','[data-act=briefrewrite]'],['materials','[data-act=qdraft]'],['overview','[data-act=jevscore]'],['overview','#assesslisted']]) {
     await page.locator('[data-section=' + section + ']').click();
     await page.locator(selector).click();
     await page.locator('[data-review-submit]:enabled').click();
@@ -240,28 +238,20 @@ try {
   assert.equal(await page.locator('.task-toast').count(), 0, 'finished saved runs and stale job pointers do not reopen toasts');
   await page.waitForFunction(() => !document.querySelector('[data-act=jevscore]')?.disabled);
   assert.equal(await page.locator('[data-act=jevscore]').isEnabled(), true, 'finished run releases Assess fit');
-  // Saving Reviewing tracks returned automatic runs without a review dialog.
+  // Saving Reviewing generates nothing. A server warning is still shown.
   // Start this scenario without the preceding recovery/search refreshes, which
   // legitimately repaint the workspace and can detach an open status editor.
   await page.goto(origin + '/admin?job=job1&section=overview');
   await page.locator('.status-edit').waitFor();
-  status = 'EXECUTING';
   await page.locator('.status-edit').click();
   const beforeReviewing = dispatches;
   await page.locator('#job-stage').selectOption('reviewing');
   // Leaving New asks for a reason first; Skip saves the stage without one.
   await page.locator('[data-decision-skip]').click();
-  await page.waitForFunction(() => window.fixtureRuns?.['reviewing-analysis']);
-  assert.equal(dispatches, beforeReviewing, 'status save does not open a manual generation dispatch');
-  assert.equal(await page.locator('[data-review-submit]').count(), 0, 'automatic run needs no review dialog');
-  await page.locator('.task-toast-message').filter({hasText:'Cover letter dispatch unavailable.'}).waitFor();
-  assert.equal(job.stage, 'reviewing', 'dispatch error does not revert saved stage');
-  await page.locator('[data-section=materials]').click();
-  assert.equal(await page.locator('[data-act=appgenerate]').isDisabled(), true, 'returned analysis run locks generation');
-  status = 'COMPLETED';
-  job.analysisRun.status = 'completed'; // the server settles the run before the role is refetched
-  await page.evaluate(() => window.fixtureRuns['reviewing-analysis'].onUpdate({status:'COMPLETED'}));
-  await page.waitForFunction(() => !document.querySelector('[data-act=appgenerate]')?.disabled);
+  await page.locator('.task-toast-message').filter({hasText:'the reason could not be recorded'}).waitFor();
+  assert.equal(job.stage, 'reviewing', 'a warning does not revert the saved stage');
+  assert.equal(dispatches, beforeReviewing, 'moving to Reviewing dispatches nothing');
+  assert.equal(await page.locator('[data-review-submit]').count(), 0, 'moving to Reviewing opens no review');
   await page.goto(origin + '/');
   await page.locator('#jd').fill('A sufficiently detailed synthetic engineering leadership role.');
   await page.locator('#go').click();

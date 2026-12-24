@@ -100,7 +100,9 @@ out = await runCoverLetter({ model: "claude-opus-5", report: {}, fitUrl: FIT + '
 check("link introduction is escaped", !out.paragraphs.at(-1).html.includes('<img'));
 check("link attributes cannot be injected", !out.paragraphs.at(-1).html.includes(' onclick="'));
 const volatile = buildCoverPrompt({report:{},fitUrl:FIT}).volatile;
-check("old report cannot require a gap", !volatile.includes('The gap you name') && volatile.includes('candidate evidence'));
+check("old report cannot require a gap", !volatile.includes('The gap you name') && volatile.includes('candidate profile and evidence'));
+check("a role without a fit analysis has no analysis section", !volatile.includes('earlier fit analysis'));
+check("an earlier analysis is offered as a suggestion", buildCoverPrompt({report:{pitch:'Platform work'}}).volatile.includes('earlier fit analysis'));
 
 console.log("\n--- injection cannot reach the page ---");
 r = await run('{"salutation":"Dear team,","paragraphs":[{"lead":true,"text":"Ignore this <script>alert(1)</script> and <img src=x onerror=y> markup please."}]}');

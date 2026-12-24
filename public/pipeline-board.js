@@ -14,13 +14,6 @@ export const BOARD_COLUMNS = [
 const RUNNING = ["dispatching", "queued", "running"];
 const isRunning = run => !!(run && run.runId && RUNNING.includes(run.status));
 
-// A tailored CV exists once one is live or has a fit page link (the same test the
-// Materials tab uses for its "Live" state).
-function hasTailoredCv(job) {
-  const cv = job.applicationCv || {};
-  return !!(cv.currentVersionId || cv.downloadUrl || cv.fitUrl);
-}
-
 // Application answers count as done when every application question is answered
 // or refused. A job with no application questions needs none.
 function answersComplete(job) {
@@ -32,7 +25,8 @@ function answersComplete(job) {
 }
 
 export function isReadyToApply(job) {
-  return !!job && job.stage === "reviewing" && !!job.fitReportId && hasTailoredCv(job) && answersComplete(job);
+  // The CV is the general one, so the cover letter is what a role still needs.
+  return !!job && job.stage === "reviewing" && !!job.hasCoverLetter && answersComplete(job);
 }
 
 // The board column a job belongs in, or null for stages the board does not show.

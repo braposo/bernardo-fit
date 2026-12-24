@@ -1,6 +1,8 @@
 # Application CVs
 
-Moving a role to **Reviewing** creates its missing fit analysis, then queues `application-cv` in Trigger.dev. Cover letters now require the existing manual generation action. Opening a role, deploying the app, or editing its notes does not backfill documents or spend tokens.
+> Since 24 December 2026 the app creates no new fit pages or tailored CVs. Applications use the general CV plus a cover letter. What follows describes the code that serves earlier ones. Existing pages, PDFs and versions stay available.
+
+Moving a role to **Reviewing** used to create a missing fit analysis, then queue `application-cv` in Trigger.dev. It no longer does. Cover letters use the manual generation action. Opening a role, deploying the app, or editing its notes does not backfill documents or spend tokens.
 
 The task uses the saved job description and published, approved Sanity career evidence. It rewrites experience within the original employer and preserves the approved profile headline, role titles, dates and chronology. Each role has an editor-selected, approved overview fact from the existing career source. The writer may rewrite and reorder that overview, but must retain its broad responsibilities and work areas even when it emphasizes different highlights for a particular job. Each experience bullet retains private evidence references. Proposed work is excluded from delivered achievements. Source facts distinguish personal implementation, team delivery and strategy. A separate generated profile summary is deliberately omitted: live verification found that this abstraction added unsupported claims without improving the tailored employment evidence.
 

@@ -1310,3 +1310,10 @@ h2.pipeline-company {
 .screening-toggle { display:flex; align-items:center; gap:8px; }
 .screening-toggle-label { font-size:12px; color:var(--sub); }
 [data-slot=button].activity-more { margin-top:12px; width:100%; min-height:44px; }
+
+/* Original listing, application page and the last link check, across the header. */
+.role-header .role-links { grid-column: 1 / -1; min-width: 0; }
+.role-links .role-link-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.role-links .role-link-buttons>[data-slot=button] { min-height: 44px; font-size: 12px; text-decoration: none; }
+.role-links .field-help { margin: 8px 0 0; overflow-wrap: anywhere; }
+.sample-notice { margin: 0 14px 12px 0; }
