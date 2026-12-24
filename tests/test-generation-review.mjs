@@ -136,6 +136,31 @@ try {
     const invalid = await call({ ...body, action: "review", versionInstructions: "x".repeat(4001) });
     assert.equal(invalid.code, 400);
   });
+
+  await test("a cover letter defaults to Claude Sonnet and keeps any chosen model", async () => {
+    const job = await store.saveJob({ company: "Letter", role: "EM", jobDescription: "A complete engineering leadership role description." });
+    const review = async model => (await call({ action: "review", kind: "cover", id: job.id, ...(model ? { model } : {}) })).body.review;
+    assert.equal((await review()).model, "claude-sonnet-5-5");
+    assert.equal((await review("not-a-model")).model, "claude-sonnet-5-5");
+    for (const model of ["gpt-6.1-sol", "gpt-6-astra", "claude-opus-5-5", "claude-sonnet-5-5"]) assert.equal((await review(model)).model, model);
+    const unnamed = await review();
+    const res = await call({ kind: "cover", id: job.id, reviewFingerprint: unnamed.fingerprint, requestId: "coverdefault01" });
+    assert.equal(res.code, 202, JSON.stringify(res.body));
+    assert.equal(triggers.at(-1).payload.model, "claude-sonnet-5-5");
+  });
+
+  await test("Jev routing does not choose the cover letter model", async () => {
+    process.env.TYPESAFE_API_KEY = "test";
+    try {
+      const job = await store.saveJob({ company: "Routed", role: "EM", jobDescription: "A complete engineering leadership role description." });
+      const resolved = await resolveGenerationReview({ kind: "cover", id: job.id });
+      assert.equal(resolved.model, "claude-sonnet-5-5");
+      assert.ok(!resolved.routing && !resolved.review.routing);
+      assert.equal(resolved.payload.modelRouting, false);
+    } finally {
+      delete process.env.TYPESAFE_API_KEY;
+    }
+  });
 } finally {
   tasks.trigger = originalTrigger;
   idempotencyKeys.create = originalKey;

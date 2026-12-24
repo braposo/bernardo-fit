@@ -451,9 +451,11 @@ try {
   check('review uses the shadcn Dialog', await page.locator('[role="dialog"]').getAttribute('data-slot') === 'dialog-content');
   check('dialog removes verbose copy below model', await page.locator('[data-review-body]').textContent().then(t => !t.includes('Output and versions') && !t.includes('Cost estimate unavailable')));
   check('review explains the result in a natural paragraph', await page.locator('.review-description').textContent() === 'We’ll write a cover letter tailored to this role and your experience.' && await page.locator('[data-review-body] ol').count() === 0 && !(await page.locator('[data-review-body]').textContent()).includes('Work to run'));
+  check('a cover letter defaults to Claude Sonnet', await page.locator('[data-review-model]').inputValue() === 'claude-sonnet-5-5' &&
+    await page.locator('[data-review-model] option').count() === 4);
   await page.locator('[data-version-instructions]').fill('Highlight mentoring and platform ownership');
   await page.locator('[data-review-submit]:enabled').waitFor();
-  await page.locator('[data-review-model]').selectOption('claude-sonnet-5-5');
+  await page.locator('[data-review-model]').selectOption('claude-opus-5-5');
   await page.locator('[data-review-submit]:enabled').waitFor();
   check('version instructions survive model changes', await page.locator('[data-version-instructions]').inputValue() === 'Highlight mentoring and platform ownership');
   await audit('Generation review');
@@ -508,6 +510,7 @@ try {
   await page.locator('[data-act="qdraft"]').click();
   await page.locator('[data-review-submit]:enabled').waitFor();
   check('economy preference uses shadcn Checkbox', await page.locator('[data-review-economy]').getAttribute('data-slot') === 'checkbox');
+  check('other work keeps its own default model', await page.locator('[data-review-model]').inputValue() === 'gpt-6.1-sol');
   await page.locator('[data-review-economy]').click();
   await page.waitForFunction(() => localStorage.getItem('fit.economyAnswers') === 'false');
   await page.locator('[data-review-submit]:enabled').waitFor();
@@ -520,6 +523,7 @@ try {
   await page.locator('[data-act="cover"]').click();
   await page.locator('[data-review-submit]:enabled').waitFor();
   check('letter review has one instructions field', await page.locator('[data-version-instructions]').count() === 1);
+  check('the letter model choice is remembered', await page.locator('[data-review-model]').inputValue() === 'claude-opus-5-5');
   await page.locator('[data-review-submit]:enabled').click();
   await page.getByRole('alert').filter({ hasText: 'Synthetic dispatch failure' }).waitFor();
   check('explicit submission dispatches once', dispatches === 1);
@@ -588,7 +592,7 @@ try {
   await page.goto(origin + '/admin.html?job=job1');
   await page.locator('[data-section="materials"]').waitFor();
   await page.locator('[data-section="materials"]').click();
-  await page.locator('[data-act="cover"]').click();
+  await page.locator('[data-act="briefrewrite"]').click();
   await page.locator('[data-review-submit]:enabled').waitFor();
   check('automatic writing routing stays behind the scenes', !(await page.locator('[role="dialog"]').textContent()).includes('Jev'));
   check('Jev selected writer is fixed in review', await page.locator('[data-review-model]').count() === 0);

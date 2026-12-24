@@ -526,6 +526,10 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
   var MODEL_LABELS = { "gpt-5.6-sol": "Sol 5.6", "claude-opus-5": "Opus 5", "claude-sonnet-5": "Sonnet 5" };
   var MODEL_KEY = "fit.model";
   var model = localStorage.getItem(MODEL_KEY) || "gpt-6.1-sol";
+  // Cover letters default to Claude and remember their own choice.
+  var COVER_MODEL_KEY = "fit.coverModel", COVER_DEFAULT = "claude-sonnet-5-5";
+  var coverModel = localStorage.getItem(COVER_MODEL_KEY) || COVER_DEFAULT;
+  if (!MODELS.some(function (m) { return m.id === coverModel; })) coverModel = COVER_DEFAULT;
   var economyAnswers = localStorage.getItem("fit.economyAnswers") !== "false";
   if (!MODELS.some(function (m) { return m.id === model; })) model = "gpt-6.1-sol";
   function modelLabel(id) {
@@ -1663,7 +1667,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
         jobIds: options.jobIds,
         questionId: options.questionId, forceResearch: options.forceResearch === true,
         versionInstructions: supportsVersionInstructions ? versionInstructions : undefined,
-        model: modelEl ? modelEl.value : model, economy: economyEl ? economyEl.checked : economyAnswers };
+        model: modelEl ? modelEl.value : options.kind === 'cover' ? coverModel : model, economy: economyEl ? economyEl.checked : economyAnswers };
     }
     function paintReview(review) {
       var active = document.activeElement;
@@ -1671,7 +1675,8 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
       var caret = restoreInstructions ? [active.selectionStart, active.selectionEnd] : null;
       currentReview = review;
       var routed = ['jev-score', 'jev-score-all', 'cv', 'application'].indexOf(options.kind) !== -1 || review.routing && review.routing.source === 'jev';
-      if (!routed) { model = review.model; localStorage.setItem(MODEL_KEY, model); }
+      if (options.kind === 'cover') { coverModel = review.model; localStorage.setItem(COVER_MODEL_KEY, coverModel); }
+      else if (!routed) { model = review.model; localStorage.setItem(MODEL_KEY, model); }
       var models = MODELS.map(function (item) { return '<option value="' + esc(item.id) + '"' + (item.id === review.model ? ' selected' : '') + '>' + esc(item.label) + '</option>'; }).join('');
       var jobsHtml = review.jobs && review.jobs.length ? '<div class="review-jobs">' + review.jobs.map(function (item) {
         return '<div><strong>' + esc(item.company || 'No company') + '</strong> · ' + esc(item.role || 'Untitled role') + '</div>'; }).join('') + '</div>' : '';
@@ -1691,7 +1696,7 @@ import { renderAdmin, createAdminDialog, confirmAdmin, notifyAdmin, setButtonLab
       }
       submit.disabled = false; setButtonLabel(submit, review.submitLabel);
       var modelEl = dialog.querySelector('[data-review-model]');
-      if (modelEl) modelEl.addEventListener('change', function () { model = modelEl.value; requestId = newRequestId(); loadReview(); });
+      if (modelEl) modelEl.addEventListener('change', function () { if (options.kind === 'cover') coverModel = modelEl.value; else model = modelEl.value; requestId = newRequestId(); loadReview(); });
       var economyEl = dialog.querySelector('[data-review-economy]');
       if (economyEl) economyEl.addEventListener('change', function () { economyAnswers = economyEl.checked; localStorage.setItem('fit.economyAnswers', String(economyAnswers)); loadReview(); });
     }
