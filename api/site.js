@@ -7,6 +7,7 @@ import {getSharedReport} from '../lib/store.js';
 import {publicReport} from '../lib/report.js';
 import {generalCvPageAvailable} from '../lib/general-cv-availability.js';
 import {sampleMode} from '../lib/sample-mode.js';
+import {hasKV} from '../lib/kv.js';
 import {
   loadPublicPage,
   DEMO_QUERY,
@@ -41,6 +42,20 @@ export function createSiteHandler(getClient = createContentClient, applicationHa
     if (sampleMode && slug === "download") {
       res.setHeader("Location", "https://fit.bernardoraposo.com/bernardo-raposo-cv.pdf");
       return res.status(302).end();
+    }
+    // Nor can it read the published identity, so the letter gets a fixed header.
+    if (sampleMode && slug === "letter") {
+      const identity = { name: "Bernardo Raposo", headline: "Sample preview", contacts: [] };
+      const template = await readFile(new URL('../lib/templates/letter.html', import.meta.url), 'utf8');
+      const html = template
+        .replace("/* SANITY_CV_CONTENT */", () => `window.PUBLIC_CV=${scriptJson({ name: identity.name, signature: "" })};`)
+        .replace("<!-- SANITY_LETTER_HEADER -->", () => cvHeader(identity));
+      // Whether this preview can write letters and share them between pages.
+      // Presence only, never a value.
+      res.setHeader("X-Sample-Claude-Key", process.env.ANTHROPIC_API_KEY ? "set" : "missing");
+      res.setHeader("X-Sample-Storage", hasKV ? "shared" : "per-instance");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      return res.status(200).send(req.method === "HEAD" ? "" : html);
     }
     try {
       const client = getClient();

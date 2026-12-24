@@ -2,6 +2,7 @@
 // touched, and which addresses may be requested. No network.
 import { checkJobLink } from "../lib/link-check.js";
 import { executeLinkCheck, eligibleLinkCheckIds } from "../lib/link-check-work.js";
+import { updateJobFromBody } from "../lib/job-update.js";
 import { isPublicAddress, publicHttpUrl, guardedLookup, safeFetch } from "../lib/safe-fetch.js";
 import { applySampleMode, SAMPLE_SECRET } from "../lib/sample-mode.js";
 import { sampleFetch, SAMPLE_JOBS } from "../lib/sample-data.js";
@@ -23,7 +24,11 @@ for (const [name, page] of [["refused", { status: 403 }], ["rate limited", { sta
   check(name + " is inconclusive", (await run({ [posting]: page })).status === "inconclusive");
 check("closed wording inside a script is ignored",
   (await run({ [posting]: ok('<script>"This job has been filled."</script><a href="/apply">Apply now</a>'), "https://jobs.example.com/apply": ok('<input type="file">') })).status === "open");
-check("an application page that is gone closes the role", (await run({ [posting]: ok('<a href="/apply">Apply now</a>') })).status === "closed");
+const apply = "https://jobs.example.com/apply", withApply = ok('<a href="/apply">Apply now</a>');
+const broken = await run({ [posting]: withApply });
+check("a broken apply link on a live listing is reported, not closed", broken.status === "open" && /apply link on the listing is not working/.test(broken.reason), broken);
+check("an application page that says it is filled closes the role",
+  (await run({ [posting]: withApply, [apply]: ok("<p>This position has been filled.</p>") })).status === "closed");
 check("a CAPTCHA script on the application form is not a challenge page",
   (await run({ [posting]: ok('<script src="https://www.google.com/recaptcha/api.js"></script><input type="file">') })).status === "open");
 const failing = await checkJobLink({ sourceUrl: posting }, { fetchPage: async () => { throw new Error("socket"); } });
@@ -50,6 +55,43 @@ check("a single title match is offered and labelled", matched.applicationUrl ===
 check("two identical titles are not guessed between", (await run(listed([one, one]), { sourceUrl: li, company: "Acme" })).applicationUrl === "");
 const manual = await run(listed([one]), { sourceUrl: li, company: "Acme", applicationUrl: "https://mine.example/x", applicationUrlSource: "manual" });
 check("a pasted link wins", manual.applicationUrl === "https://mine.example/x" && manual.urlSource === "manual");
+
+console.log("\n--- a mistyped link never expires a role ---");
+const typed = "https://mine.example.com/typo", pasted = { applicationUrl: typed, applicationUrlSource: "manual" };
+for (const [name, listingPage, wanted] of [["blocked listing", { status: 403 }, "inconclusive"], ["open listing", withApply, "open"]]) {
+  const out = await run({ [posting]: listingPage, [apply]: ok('<input type="file">') }, pasted);
+  check(name + " with a dead pasted link stays " + wanted, out.status === wanted && /application page you saved is not working/.test(out.reason) && out.applicationUrl === typed, out);
+}
+const otherClosed = await run({ [posting]: { status: 403 }, [typed]: ok("<p>This position has been filled.</p>") }, pasted);
+check("a pasted link to a closed page does not close the role", otherClosed.status === "inconclusive", otherClosed);
+check("a pasted careers-system link with a wrong number does not close the role",
+  (await run({ [posting]: { status: 403 }, [api]: ok("{}") }, { applicationUrl: gh, applicationUrlSource: "manual" })).status === "inconclusive");
+check("a dead link written in the description does not close the role",
+  (await run({ [posting]: { status: 403 }, [api]: ok("{}") }, { jobDescription: "Apply at " + gh })).status === "inconclusive");
+const guess = await run({ ...listed([one]), [one.absolute_url]: { status: 404 } }, { sourceUrl: li, company: "Acme" });
+check("a dead title match does not close the role", guess.status === "open" && guess.urlSource === "matched", guess);
+for (const source of [posting, gh, li]) {
+  const out = await run({ [api]: ok("{}") }, { sourceUrl: source, sourceUrlSource: "manual" });
+  check("a typed listing link that never worked is reported: " + source, out.status === "inconclusive" && /listing link you saved is not working/.test(out.reason) && out.applicationUrl === "", out);
+}
+check("a typed listing that says it is filled is closed",
+  (await run({ [posting]: ok("<p>This position has been filled.</p>") }, { sourceUrlSource: "manual" })).status === "closed");
+check("a typed listing that worked before and was removed is closed",
+  (await run({}, { sourceUrlSource: "manual", linkCheck: { seenOpen: true } })).status === "closed");
+
+await saveJob({ id: "typo", company: "Typo", role: "R", stage: "new", sourceUrl: posting });
+await updateJobFromBody("typo", { applicationUrl: typed });
+await executeLinkCheck("typo", { fetchPage: pages({ [posting]: { status: 403 } }) });
+let typo = await getJob("typo");
+check("the reported case keeps the role in place", typo.stage === "new" && !typo.archived && typo.linkCheck.status === "inconclusive", typo.stage);
+await updateJobFromBody("typo", { sourceUrl: typed + "-listing", applicationUrl: "" });
+await executeLinkCheck("typo", { fetchPage: pages({}) });
+typo = await getJob("typo");
+check("editing the listing link marks it as typed, and a dead one keeps the role", typo.sourceUrlSource === "manual" && typo.stage === "new" && !typo.archived, typo);
+await updateJobFromBody("typo", { sourceUrl: posting });
+await executeLinkCheck("typo", { fetchPage: pages({ [posting]: ok('<input type="file">') }) });
+await executeLinkCheck("typo", { fetchPage: pages({}) });
+check("once the typed listing has answered, its removal expires the role", (await getJob("typo")).stage === "expired");
 
 console.log("\n--- which roles change ---");
 const ids = [];
