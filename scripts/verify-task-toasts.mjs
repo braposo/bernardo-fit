@@ -266,6 +266,7 @@ try {
   await page.locator('#jd').fill('A sufficiently detailed synthetic engineering leadership role.');
   await page.locator('#go').click();
   await page.waitForFunction(() => window.fixtureRuns?.public1);
+  assert.equal(await page.locator('[data-task-id="public-analysis"]').evaluate(el => getComputedStyle(el).userSelect), 'none', 'a mouse drag swipes instead of selecting toast text');
   const swipe = await page.locator('[data-sonner-toast]:has([data-task-id="public-analysis"])').boundingBox();
   await page.mouse.move(swipe.x + 40, swipe.y + swipe.height / 2);
   await page.mouse.down();
