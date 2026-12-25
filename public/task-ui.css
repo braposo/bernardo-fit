@@ -2,7 +2,7 @@
 [data-sonner-toaster].task-toast-viewport{z-index:1000;font:13px/1.4 'IBM Plex Sans',system-ui,sans-serif}
 [data-sonner-toaster].task-toast-viewport [data-sonner-toast]{width:var(--width)}
 [data-sonner-toaster].task-toast-viewport [data-sonner-toast][data-expanded=false][data-front=false] .task-toast>*{opacity:0}
-.task-toast{display:flex;align-items:center;gap:10px;height:100%;min-height:52px;box-sizing:border-box;padding:8px 12px;background:#fff;color:#252631;border:1px solid #e0e3eb;border-radius:10px;box-shadow:0 4px 12px #25263114;overflow:hidden;overflow-wrap:anywhere}
+.task-toast{display:flex;align-items:center;gap:10px;-webkit-user-select:none;user-select:none;height:100%;min-height:52px;box-sizing:border-box;padding:8px 12px;background:#fff;color:#252631;border:1px solid #e0e3eb;border-radius:10px;box-shadow:0 4px 12px #25263114;overflow:hidden;overflow-wrap:anywhere}
 .task-toast-dot{flex:none;width:8px;height:8px;border-radius:50%;background:#6055a6}
 .task-toast[data-tone=err] .task-toast-dot{background:#a02929}.task-toast[data-tone=ok] .task-toast-dot{background:#367b4c}
 .task-toast-text{flex:1;min-width:0}
